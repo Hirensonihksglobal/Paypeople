@@ -1,0 +1,82 @@
+@use '../../styles/neumorphic' as *;
+
+.neu-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+
+  &__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  &__title {
+    font-size: 13px;
+    font-weight: 500;
+    color: $neu-text-muted;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  &__icon-box {
+    width: 38px;
+    height: 38px;
+    border-radius: $neu-radius-md;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: $neu-shadow-sm;
+  }
+
+  &--blue &__icon-box {
+    background: #eff6ff;
+    color: $neu-accent;
+  }
+
+  &--green &__icon-box {
+    background: $neu-success-bg;
+    color: $neu-success;
+  }
+
+  &--amber &__icon-box {
+    background: $neu-warning-bg;
+    color: $neu-warning;
+  }
+
+  &--purple &__icon-box {
+    background: #faf5ff;
+    color: #9333ea;
+  }
+
+  &__value {
+    font-size: 28px;
+    font-weight: 700;
+    color: $neu-text;
+    letter-spacing: -0.5px;
+    line-height: 1.1;
+  }
+
+  &__bottom {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+  }
+
+  &__trend {
+    font-weight: 600;
+
+    &--up {
+      color: $neu-success;
+    }
+
+    &--down {
+      color: $neu-danger;
+    }
+  }
+
+  &__subtitle {
+    color: $neu-text-muted;
+  }
+}

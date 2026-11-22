@@ -1,0 +1,96 @@
+@use '../../styles/neumorphic' as *;
+
+.neu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: inherit;
+  font-size: 14px;
+  text-decoration: none;
+  user-select: none;
+  white-space: nowrap;
+  outline: none;
+
+  // Sizes
+  &--sm {
+    padding: 6px 12px;
+    font-size: 13px;
+    border-radius: $neu-radius-sm;
+  }
+
+  &--md {
+    padding: 9px 18px;
+    font-size: 14px;
+    border-radius: $neu-radius-md;
+  }
+
+  &--lg {
+    padding: 12px 24px;
+    font-size: 15px;
+    border-radius: $neu-radius-md;
+  }
+
+  &--icon {
+    padding: 8px;
+    border-radius: $neu-radius-md;
+    aspect-ratio: 1;
+  }
+
+  // Variants
+  &--primary {
+    @include neu-btn-primary;
+  }
+
+  &--secondary {
+    @include neu-btn-secondary;
+  }
+
+  &--danger {
+    background: #ffffff;
+    color: $neu-danger;
+    border: 1px solid rgba(239, 68, 68, 0.3);
+    box-shadow: $neu-shadow-sm;
+    font-weight: 500;
+    transition: $neu-transition;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      background: $neu-danger;
+      color: #ffffff;
+      box-shadow: 4px 4px 12px rgba(239, 68, 68, 0.35);
+    }
+
+    &:active:not(:disabled) {
+      box-shadow: $neu-shadow-inset;
+    }
+  }
+
+  &--ghost {
+    background: transparent;
+    color: $neu-text-muted;
+    border: none;
+    box-shadow: none;
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      background: rgba(226, 232, 240, 0.6);
+      color: $neu-text;
+    }
+  }
+
+  &__spinner {
+    width: 16px;
+    height: 16px;
+    border: 2px solid rgba(255, 255, 255, 0.4);
+    border-top-color: #ffffff;
+    border-radius: 50%;
+    animation: neu-spin 0.6s linear infinite;
+  }
+}
+
+@keyframes neu-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

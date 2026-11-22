@@ -1,0 +1,40 @@
+@use '../../styles/neumorphic' as *;
+
+.neu-card {
+  transition: $neu-transition;
+
+  &--raised {
+    @include neu-raised;
+  }
+
+  &--inset {
+    @include neu-inset;
+  }
+
+  &--flat {
+    background: $neu-surface;
+    border: 1px solid $neu-border;
+    border-radius: $neu-radius-lg;
+  }
+
+  &--hover:hover {
+    box-shadow: $neu-shadow-raised-hover;
+    transform: translateY(-2px);
+  }
+
+  &--pad-none {
+    padding: 0;
+  }
+
+  &--pad-sm {
+    padding: 12px 16px;
+  }
+
+  &--pad-normal {
+    padding: 20px 24px;
+  }
+
+  &--pad-lg {
+    padding: 28px 32px;
+  }
+}

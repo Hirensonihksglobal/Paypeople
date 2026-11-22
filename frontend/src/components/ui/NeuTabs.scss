@@ -1,0 +1,53 @@
+@use '../../styles/neumorphic' as *;
+
+.neu-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #e2e8f0;
+  padding: 4px;
+  border-radius: $neu-radius-md;
+  box-shadow: $neu-shadow-inset;
+  max-width: 100%;
+  overflow-x: auto;
+
+  &__item {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    font-size: 13px;
+    font-weight: 500;
+    color: $neu-text-muted;
+    background: transparent;
+    border: none;
+    border-radius: $neu-radius-sm;
+    cursor: pointer;
+    transition: $neu-transition;
+    white-space: nowrap;
+
+    &:hover:not(&--active) {
+      color: $neu-text;
+    }
+
+    &--active {
+      background: #ffffff;
+      color: $neu-accent;
+      box-shadow: 2px 2px 6px rgba(166, 180, 200, 0.4), -2px -2px 6px rgba(255, 255, 255, 0.9);
+      font-weight: 600;
+    }
+  }
+
+  &__badge {
+    padding: 2px 6px;
+    font-size: 11px;
+    border-radius: 9999px;
+    background: #e2e8f0;
+    color: $neu-text;
+
+    .neu-tabs__item--active & {
+      background: $neu-accent-light;
+      color: $neu-accent-hover;
+    }
+  }
+}

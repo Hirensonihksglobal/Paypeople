@@ -1,0 +1,94 @@
+@use '../../styles/neumorphic' as *;
+
+.neu-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.4);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 16px;
+  animation: neu-fade-in 0.2s ease;
+}
+
+.neu-modal {
+  width: 100%;
+  background: #ffffff;
+  border-radius: $neu-radius-xl;
+  box-shadow: 0 20px 40px rgba(15, 23, 42, 0.15), $neu-shadow-raised;
+  display: flex;
+  flex-direction: column;
+  max-height: 90vh;
+  overflow: hidden;
+  animation: neu-scale-up 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+
+  &__header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    padding: 24px 28px 16px;
+    border-bottom: 1px solid rgba(226, 232, 240, 0.6);
+  }
+
+  &__title {
+    font-size: 18px;
+    font-weight: 600;
+    color: $neu-text;
+    margin: 0;
+  }
+
+  &__subtitle {
+    font-size: 13px;
+    color: $neu-text-muted;
+    margin: 4px 0 0 0;
+  }
+
+  &__close-btn {
+    background: transparent;
+    border: none;
+    color: $neu-text-light;
+    cursor: pointer;
+    padding: 6px;
+    border-radius: $neu-radius-sm;
+    transition: $neu-transition;
+
+    &:hover {
+      background: $neu-surface-soft;
+      color: $neu-text;
+    }
+  }
+
+  &__body {
+    padding: 24px 28px;
+    overflow-y: auto;
+    flex: 1;
+  }
+
+  &__footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    padding: 16px 28px 24px;
+    border-top: 1px solid rgba(226, 232, 240, 0.6);
+    background: #fafbfc;
+  }
+}
+
+@keyframes neu-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes neu-scale-up {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}

@@ -1,0 +1,77 @@
+@use '../../styles/neumorphic' as *;
+
+.neu-toggle-wrap {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 12px;
+  cursor: pointer;
+  user-select: none;
+
+  &--disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+}
+
+.neu-toggle {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  margin-top: 2px;
+
+  &__input {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+    margin: 0;
+  }
+
+  &__track {
+    width: 48px;
+    height: 26px;
+    background: #e2e8f0;
+    border-radius: 9999px;
+    box-shadow: inset 2px 2px 5px rgba(166, 180, 200, 0.4), inset -2px -2px 5px rgba(255, 255, 255, 0.85);
+    transition: $neu-transition;
+    position: relative;
+    padding: 3px;
+
+    &--checked {
+      background: $neu-accent;
+      box-shadow: inset 2px 2px 5px rgba(29, 78, 216, 0.5), inset -2px -2px 5px rgba(255, 255, 255, 0.4);
+    }
+  }
+
+  &__thumb {
+    width: 20px;
+    height: 20px;
+    background: #ffffff;
+    border-radius: 50%;
+    box-shadow: 2px 2px 5px rgba(0, 0, 0, 0.2);
+    transition: $neu-transition;
+    transform: translateX(0);
+
+    .neu-toggle__track--checked & {
+      transform: translateX(22px);
+    }
+  }
+
+  &__content {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  &__label {
+    font-size: 14px;
+    font-weight: 500;
+    color: $neu-text;
+  }
+
+  &__description {
+    font-size: 12px;
+    color: $neu-text-muted;
+    line-height: 1.4;
+  }
+}

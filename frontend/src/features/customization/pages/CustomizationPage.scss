@@ -1,0 +1,314 @@
+@use '../../../styles/neumorphic' as *;
+
+.customization-page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding-bottom: 60px;
+
+  &--loading {
+    min-height: 400px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    color: $neu-text-muted;
+  }
+
+  &__header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  &__title {
+    font-size: 26px;
+    font-weight: 700;
+    color: $neu-text;
+    letter-spacing: -0.5px;
+    margin: 0 0 6px 0;
+  }
+
+  &__subtitle {
+    font-size: 14px;
+    color: $neu-text-muted;
+    max-width: 700px;
+    margin: 0;
+    line-height: 1.5;
+  }
+
+  &__alert {
+    padding: 12px 18px;
+    border-radius: $neu-radius-md;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 14px;
+    box-shadow: $neu-shadow-sm;
+
+    &--success {
+      background: $neu-success-bg;
+      color: #065f46;
+      border: 1px solid rgba(16, 185, 129, 0.3);
+    }
+
+    &--error {
+      background: $neu-danger-bg;
+      color: #991b1b;
+      border: 1px solid rgba(239, 68, 68, 0.3);
+    }
+
+    button {
+      background: none;
+      border: none;
+      font-size: 18px;
+      cursor: pointer;
+      color: inherit;
+    }
+  }
+
+  &__tabs-wrap {
+    margin-top: 4px;
+  }
+
+  &__section-intro {
+    margin-bottom: 20px;
+
+    h3 {
+      font-size: 18px;
+      font-weight: 600;
+      color: $neu-text;
+      margin: 0 0 4px 0;
+    }
+
+    p {
+      font-size: 13px;
+      color: $neu-text-muted;
+      margin: 0;
+    }
+  }
+}
+
+// ─── Modules Grid ─────────────────────────────────────────────────────────────
+.modules-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 20px;
+}
+
+.module-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
+
+  &--disabled {
+    opacity: 0.75;
+    background: #f8fafc;
+  }
+
+  &__badge-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
+  &__category {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: $neu-text-light;
+  }
+
+  &__name {
+    font-size: 17px;
+    font-weight: 600;
+    color: $neu-text;
+    margin: 0 0 8px 0;
+  }
+
+  &__desc {
+    font-size: 13px;
+    color: $neu-text-muted;
+    line-height: 1.5;
+    margin: 0;
+  }
+
+  &__footer {
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid rgba(226, 232, 240, 0.6);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  &__deps {
+    font-size: 11px;
+    color: $neu-text-light;
+  }
+
+  &__actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+  }
+}
+
+// ─── Submodules Stack ─────────────────────────────────────────────────────────
+.submodules-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.submodule-group-card {
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid rgba(226, 232, 240, 0.6);
+
+    h4 {
+      font-size: 16px;
+      font-weight: 600;
+      color: $neu-text;
+      margin: 0;
+    }
+  }
+
+  &__items {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 16px;
+  }
+}
+
+.submodule-row {
+  padding: 10px 14px;
+  background: $neu-surface-soft;
+  border-radius: $neu-radius-md;
+  box-shadow: $neu-shadow-sm;
+}
+
+// ─── Custom Fields ────────────────────────────────────────────────────────────
+.fields-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 18px;
+}
+
+.field-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  &__label {
+    font-size: 15px;
+    font-weight: 600;
+    color: $neu-text;
+  }
+
+  &__name {
+    display: inline-block;
+    font-size: 12px;
+    background: #e2e8f0;
+    padding: 2px 6px;
+    border-radius: 4px;
+    color: #475569;
+    margin-bottom: 10px;
+  }
+
+  &__meta {
+    font-size: 12px;
+    color: $neu-text-muted;
+  }
+
+  &__options {
+    font-size: 11px;
+    color: $neu-text-light;
+    margin-top: 6px;
+  }
+
+  &__actions {
+    margin-top: 16px;
+    display: flex;
+    justify-content: flex-end;
+  }
+}
+
+.empty-fields-box {
+  padding: 40px;
+  text-align: center;
+  color: $neu-text-muted;
+  font-size: 14px;
+}
+
+// ─── Dashboard Customizer ─────────────────────────────────────────────────────
+.dashboard-customizer-card {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+
+  .dash-widget-list {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  &__footer {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 16px;
+    border-top: 1px solid rgba(226, 232, 240, 0.6);
+  }
+}
+
+// ─── Preferences Form ─────────────────────────────────────────────────────────
+.preferences-card {
+  .preferences-form {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 20px;
+    }
+
+    &__actions {
+      display: flex;
+      justify-content: flex-end;
+      padding-top: 16px;
+      border-top: 1px solid rgba(226, 232, 240, 0.6);
+    }
+  }
+}
+
+.modal-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.dependency-alert-message {
+  font-size: 14px;
+  color: $neu-text;
+  line-height: 1.6;
+}
