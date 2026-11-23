@@ -12,8 +12,8 @@ import {
 import { requireUuidParam } from './payslips.routes.js';
 
 // COMPUTE is a payroll-user action; VALIDATE/MARK_PAID/CANCEL need the manager.
-const COMPUTE_ROLES = ['HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'HR_MANAGER', 'ADMIN'];
-const MANAGE_ROLES = ['HR_PAYROLL_MANAGER', 'HR_MANAGER', 'ADMIN'];
+const COMPUTE_ROLES = ['HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'HR_MANAGER', 'ADMIN', 'SYSTEM_ADMIN', 'ORG_ADMIN'];
+const MANAGE_ROLES = ['HR_PAYROLL_MANAGER', 'HR_MANAGER', 'ADMIN', 'SYSTEM_ADMIN', 'ORG_ADMIN'];
 
 const router = Router();
 

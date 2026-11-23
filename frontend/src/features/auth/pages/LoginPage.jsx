@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import { setCredentials } from '../../../store/slices/authSlice.js';
 import { api } from '../../../lib/api.js';
 import { z } from 'zod';
 import { ShieldCheck, Users, DollarSign, FileText, User } from 'lucide-react';
-import logo2 from '../../../assets/logo2.svg';
-import logo from '../../../assets/logo.svg';
+import logo from '../../../assets/paypeople-logo.png';
 import './LoginPage.scss';
 
 // ─── Zod Schema ───────────────────────────────────────────────────────────────
@@ -40,7 +39,13 @@ function EyeIcon({ open }) {
 // ─── Component ────────────────────────────────────────────────────────────────
 export default function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
   const dispatch = useDispatch();
+
+  const isSessionExpired = searchParams.get('session_expired') === '1';
+  const returnTo = searchParams.get('return_to');
+  const targetDestination = returnTo || location.state?.from?.pathname || '/dashboard';
 
   const [fields, setFields] = useState({ email: '', password: '' });
   const [errors, setErrors] = useState({});
@@ -79,16 +84,20 @@ export default function LoginPage() {
         password: fields.password,
       });
       dispatch(setCredentials(data.data));
-      navigate('/dashboard', { replace: true });
+      navigate(targetDestination, { replace: true });
     } catch (err) {
-      const code = err.response?.data?.error?.code;
-      const msg = err.response?.data?.error?.message;
-      if (code === 'RATE_LIMITED') {
-        setServerError('Too many attempts. Please wait 15 minutes and try again.');
-      } else if (code === 'INVALID_CREDENTIALS') {
-        setServerError('Invalid email or password.');
+      if (!navigator.onLine || err.isOffline) {
+        setServerError('You are currently offline. Please check your internet connection.');
       } else {
-        setServerError(msg || 'Login failed. Please try again.');
+        const code = err.response?.data?.error?.code;
+        const msg = err.response?.data?.error?.message;
+        if (code === 'RATE_LIMITED') {
+          setServerError('Too many attempts. Please wait 15 minutes and try again.');
+        } else if (code === 'INVALID_CREDENTIALS') {
+          setServerError('Invalid email or password.');
+        } else {
+          setServerError(msg || err.userFriendlyMessage || 'Login failed. Please try again.');
+        }
       }
     } finally {
       setLoading(false);
@@ -100,8 +109,8 @@ export default function LoginPage() {
       {/* ── Left panel ── */}
       <aside className="login-panel login-panel--left" aria-hidden="true">
         <div className="login-panel__brand">
-          <img src={logo2} alt="Pay365 logo" className="login-panel__brand-logo" />
-          <span className="login-panel__brand-name">Pay365</span>
+          <img src={logo} alt="Paypeople logo" className="login-panel__brand-logo" />
+          <span className="login-panel__brand-name">Paypeople</span>
         </div>
         <div className="login-panel__tagline">
           <p className="login-panel__pre">Streamline HR operations.</p>
@@ -122,8 +131,32 @@ export default function LoginPage() {
           <img src={logo} alt="" aria-hidden="true" className="login-form__accent-logo" />
           <h1 className="login-form__title">Welcome back</h1>
           <p className="login-form__subtitle">
-            Sign in to your Pay365 workspace to continue.
+            Sign in to your Paypeople workspace to continue.
           </p>
+
+          {isSessionExpired && (
+            <div
+              style={{
+                background: '#fffbeb',
+                border: '1px solid #fde68a',
+                borderRadius: '10px',
+                padding: '0.75rem 1rem',
+                marginBottom: '1.25rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.65rem',
+                color: '#92400e',
+                fontSize: '0.86rem',
+                lineHeight: 1.4,
+              }}
+              role="alert"
+            >
+              <span style={{ fontSize: '1.1rem' }}>⏱️</span>
+              <div>
+                <strong>Session Expired:</strong> Your session timed out. Please sign in again to continue to your workspace.
+              </div>
+            </div>
+          )}
 
           <form id="login-form" className="login-form" onSubmit={onSubmit} noValidate>
             {/* Email */}
@@ -205,7 +238,7 @@ export default function LoginPage() {
                 {
                   role: 'ADMIN',
                   label: 'Admin',
-                  email: 'admin@pay365.dev',
+                  email: 'admin@paypeople.dev',
                   name: 'System Administrator',
                   icon: <ShieldCheck size={14} />,
                   tag: 'Full Access',
@@ -213,7 +246,7 @@ export default function LoginPage() {
                 {
                   role: 'HR_MANAGER',
                   label: 'HR Manager',
-                  email: 'hr.manager@pay365.dev',
+                  email: 'hr.manager@paypeople.dev',
                   name: 'Hema Rao',
                   icon: <Users size={14} />,
                   tag: 'HR & Directory',
@@ -221,7 +254,7 @@ export default function LoginPage() {
                 {
                   role: 'HR_PAYROLL_MANAGER',
                   label: 'Payroll Manager',
-                  email: 'payroll.manager@pay365.dev',
+                  email: 'payroll.manager@paypeople.dev',
                   name: 'Asha Kulkarni',
                   icon: <DollarSign size={14} />,
                   tag: 'Payruns & Approvals',
@@ -229,7 +262,7 @@ export default function LoginPage() {
                 {
                   role: 'HR_PAYROLL_USER',
                   label: 'Payroll Officer',
-                  email: 'payroll.user@pay365.dev',
+                  email: 'payroll.user@paypeople.dev',
                   name: 'Praveen Nair',
                   icon: <FileText size={14} />,
                   tag: 'Payroll & Attendance',
@@ -237,7 +270,7 @@ export default function LoginPage() {
                 {
                   role: 'EMPLOYEE',
                   label: 'Employee',
-                  email: 'employee@pay365.dev',
+                  email: 'employee@paypeople.dev',
                   name: 'Rahul Verma',
                   icon: <User size={14} />,
                   tag: 'Self-Service Portal',
@@ -265,6 +298,13 @@ export default function LoginPage() {
 
             <div className="login-demo-roles__hint">
               <span>Password for all demo accounts: <code>Password@123</code></span>
+            </div>
+
+            <div style={{ marginTop: '16px', paddingTop: '14px', borderTop: '1px solid rgba(0,0,0,0.06)', fontSize: '12px', color: '#64748b', textAlign: 'center', lineHeight: '1.5' }}>
+              <span>Need help or custom setup? Contact <strong>Hiren Soni</strong>: </span>
+              <a href="mailto:cahirensoni2001@gmail.com" style={{ color: '#2563eb', textDecoration: 'none', fontWeight: 600 }}>cahirensoni2001@gmail.com</a>
+              <span> &bull; </span>
+              <a href="https://wa.me/919898243002" target="_blank" rel="noopener noreferrer" style={{ color: '#16a34a', textDecoration: 'none', fontWeight: 600 }}>WhatsApp: +91 9898243002</a>
             </div>
           </div>
         </div>

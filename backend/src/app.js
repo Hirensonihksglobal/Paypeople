@@ -110,7 +110,7 @@ app.use(
 );
 
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', service: 'pay365-api', uptime: process.uptime() });
+  res.json({ status: 'ok', service: 'paypeople-api', uptime: process.uptime() });
 });
 
 app.use('/api/v1/auth', authRoutes);

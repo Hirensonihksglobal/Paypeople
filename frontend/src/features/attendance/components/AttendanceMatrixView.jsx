@@ -172,7 +172,7 @@ export default function AttendanceMatrixView({ onSwitchToLogs }) {
     const { dates, rows, totals, legend } = matrixData;
 
     // Header 1: Metadata
-    let csv = `"PAY365 — ATTENDANCE REGISTER MATRIX"\n`;
+    let csv = `"PAYPEOPLE — ATTENDANCE REGISTER MATRIX"\n`;
     csv += `"Period:","${startDate} to ${endDate}"\n`;
     csv += `"Total Employees:","${rows.length}","Total Period Days:","${dates.length}"\n\n`;
 
@@ -248,7 +248,7 @@ export default function AttendanceMatrixView({ onSwitchToLogs }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `Pay365_Attendance_Matrix_${startDate}_to_${endDate}.csv`);
+    link.setAttribute('download', `Paypeople_Attendance_Matrix_${startDate}_to_${endDate}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

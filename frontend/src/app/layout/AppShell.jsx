@@ -4,7 +4,7 @@ import { useSelector, useDispatch } from 'react-redux';
 import { logoutSuccess } from '../../store/slices/authSlice.js';
 import { useModules } from '../../hooks/useModules.js';
 import { api } from '../../lib/api.js';
-import logo from '../../assets/logo.svg';
+import logo from '../../assets/paypeople-logo.png';
 import './AppShell.scss';
 
 // ─── Nav items with Role Access & Module definitions ────────────────────────
@@ -330,9 +330,9 @@ export default function AppShell() {
         {/* Brand */}
         <div className="sidebar__brand">
           <div className="sidebar__brand-logo">
-            <img src={logo} alt="Pay365" />
+            <img src={logo} alt="Paypeople" />
           </div>
-          {!collapsed && <span className="sidebar__brand-name">Pay365</span>}
+          {!collapsed && <span className="sidebar__brand-name">Paypeople</span>}
         </div>
 
         {/* Nav */}
@@ -375,11 +375,19 @@ export default function AppShell() {
         {/* Dash Navbar */}
         <header className="dash-navbar">
           <div className="dash-navbar__left">
-            <div className="org-indicator-pill">
-              <span className="org-indicator-pill__icon">🏢</span>
-              <span className="org-indicator-pill__name">{organization?.name || 'Pay365 Global Corp'}</span>
-              <span className="org-indicator-pill__code">{organization?.code || 'ORG'}</span>
-            </div>
+            {isAnyAdmin ? (
+              <NavLink to="/organizations" className="org-indicator-pill org-indicator-pill--link" title="Click to view & edit Organization details">
+                <span className="org-indicator-pill__icon">🏢</span>
+                <span className="org-indicator-pill__name">{organization?.name || 'Paypeople Global Corp'}</span>
+                <span className="org-indicator-pill__code">{organization?.code || 'ORG'}</span>
+              </NavLink>
+            ) : (
+              <div className="org-indicator-pill">
+                <span className="org-indicator-pill__icon">🏢</span>
+                <span className="org-indicator-pill__name">{organization?.name || 'Paypeople Global Corp'}</span>
+                <span className="org-indicator-pill__code">{organization?.code || 'ORG'}</span>
+              </div>
+            )}
           </div>
 
           <div className="dash-navbar__right">
@@ -494,11 +502,7 @@ export default function AppShell() {
                     className="dash-navbar__dropdown-item"
                     onClick={() => {
                       setMenuOpen(false);
-                      if (user?.employee_id) {
-                        navigate(`/employees/${user.employee_id}`);
-                      } else {
-                        navigate('/profile');
-                      }
+                      navigate('/profile');
                     }}
                     role="menuitem"
                   >
@@ -507,6 +511,25 @@ export default function AppShell() {
                       <circle cx="12" cy="7" r="4" />
                     </svg>
                     <span>My Profile</span>
+                  </button>
+
+                  {/* Appearance & Theme */}
+                  <button
+                    className="dash-navbar__dropdown-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      navigate('/profile?tab=appearance');
+                    }}
+                    role="menuitem"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
+                      <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
+                      <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
+                      <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
+                      <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
+                    </svg>
+                    <span>Theme &amp; Appearance</span>
                   </button>
 
                   {/* Change Password */}
@@ -524,6 +547,40 @@ export default function AppShell() {
                     </svg>
                     <span>Change Password</span>
                   </button>
+
+                  {/* Organization Settings (Admins) */}
+                  {isAnyAdmin && (
+                    <button
+                      className="dash-navbar__dropdown-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        navigate('/organizations');
+                      }}
+                      role="menuitem"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                        <polyline points="9 22 9 12 15 12 15 22" />
+                      </svg>
+                      <span>Organization Details</span>
+                    </button>
+                  )}
+
+                  {/* Support & Contact */}
+                  <a
+                    className="dash-navbar__dropdown-item"
+                    href="https://wa.me/919898243002"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    role="menuitem"
+                    title="Contact Hiren Soni on WhatsApp (+91 9898243002)"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: '#16a34a' }}>
+                      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12a19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 3.6 1.18h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L7.91 8.73a16 16 0 0 0 6 6l.92-.92a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" />
+                    </svg>
+                    <span>Support: Hiren Soni</span>
+                  </a>
 
                   <div className="dash-navbar__dropdown-divider" />
 

@@ -3,11 +3,12 @@ import { Link } from 'react-router-dom'
 import {
   Send,
   Sparkles,
-  Circle,
-  Layers,
-  Triangle,
-  Hexagon,
-  Aperture,
+  ReceiptText,
+  Calculator,
+  Wallet,
+  CalendarCheck,
+  ShieldCheck,
+  Banknote,
 } from 'lucide-react'
 import useReveal from '../hooks/useReveal.js'
 import hero1 from '../../../assets/hero1.png'
@@ -15,12 +16,13 @@ import hero2 from '../../../assets/hero2.png'
 import hero3 from '../../../assets/hero3.png'
 import hero4 from '../../../assets/hero4.png'
 
-const LOGOS = [
-  { name: 'Arcle', Icon: Layers },
-  { name: 'maro', Icon: Triangle },
-  { name: 'orbix', Icon: Hexagon },
-  { name: 'vela', Icon: Aperture },
-  { name: 'nexo', Icon: Circle },
+const FEATURES_TICKER = [
+  { name: 'Automated Payroll', Icon: Calculator },
+  { name: 'Salary Slips', Icon: ReceiptText },
+  { name: 'Reimbursements', Icon: Wallet },
+  { name: 'Leave & Attendance', Icon: CalendarCheck },
+  { name: 'Tax & Compliance', Icon: ShieldCheck },
+  { name: 'Direct Payouts', Icon: Banknote },
 ]
 
 // Ordered card list matching the asset images
@@ -119,13 +121,13 @@ export default function Hero() {
           </div>
         </div>
 
-        {/* Partner Logos Strip */}
+        {/* Features Marquee Strip */}
         <div className="lp-logo-strip" aria-hidden="true">
           <div className="lp-logo-track">
-            {[...LOGOS, ...LOGOS, ...LOGOS, ...LOGOS].map((logo, index) => (
-              <span className="lp-logo-item" key={`${logo.name}-${index}`}>
-                <logo.Icon size={22} strokeWidth={2.4} />
-                <span>{logo.name}</span>
+            {[...FEATURES_TICKER, ...FEATURES_TICKER, ...FEATURES_TICKER, ...FEATURES_TICKER].map((item, index) => (
+              <span className="lp-logo-item" key={`${item.name}-${index}`}>
+                <item.Icon size={20} strokeWidth={2.2} />
+                <span>{item.name}</span>
               </span>
             ))}
           </div>

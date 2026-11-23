@@ -368,7 +368,7 @@ export default function CelebrationsPage() {
                     <div className="celebrations-page__card-body">
                       {ev.eventTypeCode === 'WORK_ANNIVERSARY' && (
                         <div>
-                          <strong>{ev.details?.yearsOfService || 1} Year(s)</strong> of service at Pay365!
+                          <strong>{ev.details?.yearsOfService || 1} Year(s)</strong> of service at Paypeople!
                           {ev.details?.isMilestone && <span style={{ marginLeft: '6px' }}>🌟 Special Milestone</span>}
                         </div>
                       )}

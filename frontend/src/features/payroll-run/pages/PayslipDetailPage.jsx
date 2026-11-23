@@ -127,7 +127,7 @@ export default function PayslipDetailPage() {
 
       <div className="psd-computation">
         <div className="psd-print-header">
-          <strong>Pay365</strong>
+          <strong>Paypeople</strong>
           <span>Payslip — {fmtDate(slip.period_start)} → {fmtDate(slip.period_end)}</span>
         </div>
 

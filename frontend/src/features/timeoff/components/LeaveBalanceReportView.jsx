@@ -161,7 +161,7 @@ export default function LeaveBalanceReportView() {
       return;
     }
 
-    let csv = `"PAY365 — LEAVE BALANCE REPORT"\n`;
+    let csv = `"PAYPEOPLE — LEAVE BALANCE REPORT"\n`;
     csv += `"Period:","${periodStart} to ${periodEnd}"\n\n`;
 
     const headers = [
@@ -198,7 +198,7 @@ export default function LeaveBalanceReportView() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `Pay365_Leave_Balance_Report_${periodStart}_to_${periodEnd}.csv`);
+    link.setAttribute('download', `Paypeople_Leave_Balance_Report_${periodStart}_to_${periodEnd}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

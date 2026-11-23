@@ -267,13 +267,13 @@
     }
 
     &--active {
-      background: #2357fe;
-      border-color: #2357fe;
-      color: #ffffff;
+      background: var(--primary, #7c3aed);
+      border-color: var(--primary, #7c3aed);
+      color: var(--primary-contrast, #ffffff);
 
       &:hover {
-        background: #1c46ce;
-        color: #ffffff;
+        background: var(--primary-hover, #6d28d9);
+        color: var(--primary-contrast, #ffffff);
       }
     }
   }

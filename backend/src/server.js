@@ -7,7 +7,7 @@ import { killExistingServer } from '../scripts/kill-port.js';
 killExistingServer(env.PORT);
 
 const server = app.listen(env.PORT, () => {
-  logger.info(`pay365-api listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
+  logger.info(`paypeople-api listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
 });
 
 server.on('error', (err) => {
@@ -17,7 +17,7 @@ server.on('error', (err) => {
     setTimeout(() => {
       server.close();
       app.listen(env.PORT, () => {
-        logger.info(`pay365-api listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
+        logger.info(`paypeople-api listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
       });
     }, 500);
   } else {

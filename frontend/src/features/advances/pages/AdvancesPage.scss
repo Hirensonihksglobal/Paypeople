@@ -4,7 +4,7 @@ $neu-base: #eef2f6;
 $neu-raised: 6px 6px 14px rgba(166, 180, 200, 0.45), -6px -6px 14px rgba(255, 255, 255, 0.85);
 $neu-raised-sm: 3px 3px 8px rgba(166, 180, 200, 0.35), -3px -3px 8px rgba(255, 255, 255, 0.75);
 $neu-inset: inset 2px 2px 5px rgba(166, 180, 200, 0.4), inset -2px -2px 5px rgba(255, 255, 255, 0.8);
-$primary: #2357fe;
+$primary: var(--primary, #7c3aed);
 $success: #10b981;
 $warning: #f59e0b;
 $danger: #ef4444;

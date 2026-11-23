@@ -122,10 +122,28 @@ export async function updateOrganization(id, data) {
     throw new AppError(404, 'ORG_NOT_FOUND', 'Organization not found');
   }
 
+  // If code is updated, verify uniqueness
+  if (data.code && data.code !== org.code) {
+    const existingCode = await prisma.organization.findUnique({ where: { code: data.code } });
+    if (existingCode && existingCode.id !== id) {
+      throw new AppError(409, 'CODE_EXISTS', 'An organization with this code already exists');
+    }
+  }
+
+  // If slug is updated, verify uniqueness
+  if (data.slug && data.slug !== org.slug) {
+    const existingSlug = await prisma.organization.findUnique({ where: { slug: data.slug } });
+    if (existingSlug && existingSlug.id !== id) {
+      throw new AppError(409, 'SLUG_EXISTS', 'An organization with this slug already exists');
+    }
+  }
+
   const updated = await prisma.organization.update({
     where: { id },
     data: {
       name: data.name !== undefined ? data.name : undefined,
+      code: data.code !== undefined ? data.code : undefined,
+      slug: data.slug !== undefined ? data.slug : undefined,
       currency: data.currency !== undefined ? data.currency : undefined,
       timezone: data.timezone !== undefined ? data.timezone : undefined,
       dateFormat: data.dateFormat !== undefined ? data.dateFormat : undefined,

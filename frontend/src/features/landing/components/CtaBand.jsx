@@ -20,8 +20,8 @@ export default function CtaBand() {
               Get Started
               <ArrowRight size={18} strokeWidth={2.4} />
             </Link>
-            <a href="mailto:hello@pay365.dev" className="lp-btn lp-btn--ghost">
-              Request Custom Setup
+            <a href="https://wa.me/919898243002" target="_blank" rel="noopener noreferrer" className="lp-btn lp-btn--ghost">
+              Contact Founder (WhatsApp)
             </a>
           </div>
         </div>

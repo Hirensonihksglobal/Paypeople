@@ -26,7 +26,8 @@ export default function RequireAuth() {
   }
 
   if (!user) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
+    const returnTo = encodeURIComponent(location.pathname + location.search);
+    return <Navigate to={`/login?return_to=${returnTo}`} state={{ from: location }} replace />;
   }
 
   return <Outlet />;

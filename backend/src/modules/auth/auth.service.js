@@ -12,6 +12,7 @@ const formatAuthResponse = (user) => ({
     role: user.role,
     employee_id: user.employeeId || null,
     organization_id: user.organizationId || null,
+    theme_color: user.themeColor || null,
   },
   organization: user.organization
     ? {
@@ -152,7 +153,7 @@ export async function me(userId) {
   });
 
   if (!user || !user.isActive) {
-    throw new AppError(404, 'NOT_FOUND', 'User not found');
+    throw new AppError(401, 'SESSION_INVALID', 'Session expired or user account inactive');
   }
 
   await ensureEmployeeLink(user);
@@ -185,5 +186,77 @@ export async function changePassword(userId, currentPassword, newPassword) {
   });
 
   return { success: true, message: 'Password updated successfully' };
+}
+
+export async function updateProfile(userId, { fullName }) {
+  if (!userId) {
+    throw new AppError(401, 'UNAUTHORIZED', 'Authentication required');
+  }
+
+  const updatedUser = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      fullName: fullName?.trim(),
+    },
+    include: {
+      organization: {
+        include: {
+          modules: true,
+          settings: true,
+        },
+      },
+      employee: {
+        select: {
+          id: true,
+          employeeCode: true,
+          departmentId: true,
+          jobId: true,
+        },
+      },
+    },
+  });
+
+  if (updatedUser.employeeId && fullName) {
+    const parts = fullName.trim().split(/\s+/);
+    const firstName = parts[0] || 'Employee';
+    const lastName = parts.slice(1).join(' ') || '';
+    await prisma.employee.update({
+      where: { id: updatedUser.employeeId },
+      data: { firstName, lastName },
+    });
+  }
+
+  return formatAuthResponse(updatedUser);
+}
+
+export async function updateTheme(userId, themeColor) {
+  if (!userId) {
+    throw new AppError(401, 'UNAUTHORIZED', 'Authentication required');
+  }
+
+  // Validate HEX color if provided (null means reset to default)
+  if (themeColor !== null && themeColor !== undefined) {
+    const isValidHex = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(themeColor);
+    if (!isValidHex) {
+      throw new AppError(400, 'INVALID_THEME_COLOR', 'Theme color must be a valid HEX color code (e.g. #7C3AED)');
+    }
+  }
+
+  const updatedUser = await prisma.user.update({
+    where: { id: userId },
+    data: { themeColor: themeColor || null },
+    select: {
+      id: true,
+      email: true,
+      fullName: true,
+      themeColor: true,
+    },
+  });
+
+  return {
+    success: true,
+    message: 'Theme color updated successfully',
+    theme_color: updatedUser.themeColor,
+  };
 }
 

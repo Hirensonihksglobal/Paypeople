@@ -9,7 +9,7 @@ const FAQS = [
   },
   {
     q: 'What happens if employee data is incomplete?',
-    a: "Pay365 warns before it hurts: missing bank details, missing contracts, or duplicate payslips are surfaced as warnings on the payrun before you're allowed to validate.",
+    a: "Paypeople warns before it hurts: missing bank details, missing contracts, or duplicate payslips are surfaced as warnings on the payrun before you're allowed to validate.",
   },
   {
     q: 'Does payroll use the right contract?',

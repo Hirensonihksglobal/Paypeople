@@ -693,7 +693,7 @@ export default function AdminPage() {
               hint={
                 userSearchQuery || roleFilter !== 'ALL'
                   ? 'Try adjusting your search query or role filter.'
-                  : 'Create a new user account to grant access to Pay365.'
+                  : 'Create a new user account to grant access to Paypeople.'
               }
               actionLabel={userSearchQuery || roleFilter !== 'ALL' ? 'Clear Filters' : 'New User'}
               onAction={() => {
@@ -971,7 +971,7 @@ export default function AdminPage() {
                       const meta = getActionMeta(log.action);
                       const summary = renderAuditSummary(log);
                       const actorName = log.actor?.full_name || 'System Engine';
-                      const actorEmail = log.actor?.email || 'system@pay365.dev';
+                      const actorEmail = log.actor?.email || 'system@paypeople.dev';
                       const actorRole = log.actor?.role || 'SYSTEM';
 
                       return (
@@ -1112,7 +1112,7 @@ export default function AdminPage() {
                     required
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    placeholder="e.g. vikram.rao@pay365.dev"
+                    placeholder="e.g. vikram.rao@paypeople.dev"
                   />
                 </div>
 

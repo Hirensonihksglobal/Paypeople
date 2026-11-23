@@ -715,7 +715,7 @@ export default function EmployeeProfilePage() {
                 <span className="emp-profile__status-pill emp-profile__status-pill--active">● Active</span>
               </div>
               <p className="emp-profile__title-dept">
-                <strong>Platform Administrator</strong> &bull; <span>Pay365 Global HRMS</span>
+                <strong>Platform Administrator</strong> &bull; <span>Paypeople Global HRMS</span>
               </p>
               <div className="emp-profile__quick-badges">
                 <div className="emp-profile__quick-badge">
@@ -724,7 +724,7 @@ export default function EmployeeProfilePage() {
                 </div>
                 <div className="emp-profile__quick-badge">
                   <Building2 size={14} />
-                  <span>Pay365 Global Corp</span>
+                  <span>Paypeople Global Corp</span>
                 </div>
                 <div className="emp-profile__quick-badge">
                   <Shield size={14} />
@@ -759,7 +759,7 @@ export default function EmployeeProfilePage() {
                 </div>
                 <div className="emp-profile__info-row">
                   <span className="emp-profile__info-label">Organization</span>
-                  <span className="emp-profile__info-val">Pay365 Global Corp</span>
+                  <span className="emp-profile__info-val">Paypeople Global Corp</span>
                 </div>
                 <div className="emp-profile__info-row">
                   <span className="emp-profile__info-label">Account Status</span>

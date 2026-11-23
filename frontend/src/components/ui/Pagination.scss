@@ -77,8 +77,8 @@
     }
 
     &:focus {
-      border-color: #2357fe;
-      box-shadow: 0 0 0 2px rgba(35, 87, 254, 0.15);
+      border-color: var(--primary, #7c3aed);
+      box-shadow: 0 0 0 2px rgba(var(--primary-rgb, 124, 58, 237), 0.15);
     }
   }
 
@@ -176,10 +176,10 @@
     }
 
     &--active {
-      color: #ffffff !important;
-      background: #2357fe !important;
-      border-color: #2357fe !important;
-      box-shadow: 0 2px 8px rgba(35, 87, 254, 0.35);
+      color: var(--primary-contrast, #ffffff) !important;
+      background: var(--primary, #7c3aed) !important;
+      border-color: var(--primary, #7c3aed) !important;
+      box-shadow: 0 2px 8px rgba(var(--primary-rgb, 124, 58, 237), 0.35);
       cursor: default;
     }
   }

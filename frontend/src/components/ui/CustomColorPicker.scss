@@ -1,0 +1,271 @@
+// ============================================================================
+// Custom Color Picker Styles
+// Real 2D Saturation/Brightness Gradient Square, Rainbow Hue Slider & Value Inputs
+// ============================================================================
+
+@use '../../styles/variables' as *;
+@use '../../styles/neumorphic' as *;
+
+.custom-color-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 360px;
+  padding: 16px;
+  background: #ffffff;
+  border-radius: 16px;
+  border: 1px solid rgba(226, 232, 240, 0.85);
+  box-shadow: 4px 4px 16px rgba(166, 180, 200, 0.25), -4px -4px 16px rgba(255, 255, 255, 0.9);
+  user-select: none;
+}
+
+// ─── 1. Saturation / Brightness 2D Matrix ────────────────────────────────────
+.color-picker__matrix {
+  position: relative;
+  width: 100%;
+  height: 190px;
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: none;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+
+  &-white {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to right, #ffffff, rgba(255, 255, 255, 0));
+  }
+
+  &-black {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to top, #000000, rgba(0, 0, 0, 0));
+  }
+
+  &-thumb {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 2.5px solid #ffffff;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 2px 6px rgba(0, 0, 0, 0.4);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    transition: transform 0.05s ease;
+  }
+}
+
+// ─── 2. Controls Row (Pipette, Hue Spectrum Slider, Swatch) ──────────────────
+.color-picker__controls-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.color-picker__eyedropper-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid rgba(226, 232, 240, 0.85);
+  background: #f8fafc;
+  color: #334155;
+  box-shadow: 2px 2px 5px rgba(166, 180, 200, 0.3), -2px -2px 5px #ffffff;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  flex-shrink: 0;
+
+  &:hover:not(:disabled) {
+    background: #ffffff;
+    color: var(--primary, #7c3aed);
+    transform: translateY(-1px);
+    box-shadow: 3px 3px 8px rgba(166, 180, 200, 0.35), -3px -3px 8px #ffffff;
+  }
+
+  &.is-picking {
+    background: var(--primary-light, #f5f3ff);
+    color: var(--primary, #7c3aed);
+    border-color: var(--primary, #7c3aed);
+  }
+
+  &.is-disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+}
+
+.color-picker__hue-track {
+  position: relative;
+  flex: 1;
+  height: 14px;
+  border-radius: 7px;
+  background: linear-gradient(
+    to right,
+    #ff0000 0%,
+    #ffff00 17%,
+    #00ff00 33%,
+    #00ffff 50%,
+    #0000ff 67%,
+    #ff00ff 83%,
+    #ff0000 100%
+  );
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.color-picker__hue-thumb {
+  position: absolute;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.color-picker__color-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15), inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  flex-shrink: 0;
+}
+
+// ─── 3. Inputs Grid (HEX, R, G, B) ───────────────────────────────────────────
+.color-picker__inputs-grid {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+}
+
+.color-picker__input-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: #64748b;
+    letter-spacing: 0.05em;
+    text-align: center;
+  }
+
+  input {
+    width: 100%;
+    height: 32px;
+    padding: 0 6px;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: center;
+    color: #0f172a;
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    outline: none;
+    transition: all 0.15s ease;
+
+    &:focus {
+      border-color: var(--primary, #7c3aed);
+      background: #ffffff;
+      box-shadow: 0 0 0 3px var(--focus-ring, rgba(124, 58, 237, 0.25));
+    }
+  }
+
+  &--hex {
+    .color-picker__input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .color-picker__input-prefix {
+      position: absolute;
+      left: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #94a3b8;
+      pointer-events: none;
+    }
+
+    input {
+      padding-left: 20px;
+      text-transform: uppercase;
+      font-family: monospace;
+      letter-spacing: 0.05em;
+    }
+  }
+}
+
+// ─── 4. Contrast-Aware Preview Card ──────────────────────────────────────────
+.color-picker__preview-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.color-picker__preview-swatch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex: 1;
+  padding: 8px 14px;
+  border-radius: 8px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.color-picker__preview-text {
+  font-size: 13px;
+  font-family: monospace;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.color-picker__preview-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.2);
+  padding: 2px 8px;
+  border-radius: 9999px;
+  backdrop-filter: blur(4px);
+}
+
+.color-picker__reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+
+  &:hover {
+    background: #e2e8f0;
+    color: #0f172a;
+    transform: translateY(-1px);
+  }
+}

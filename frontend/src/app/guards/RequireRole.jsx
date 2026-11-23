@@ -1,12 +1,14 @@
 import React from 'react';
-import { Navigate, Outlet } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 
 export default function RequireRole({ roles, children }) {
   const user = useSelector((s) => s.auth.user);
+  const location = useLocation();
 
   if (!user) {
-    return <Navigate to="/login" replace />;
+    const returnTo = encodeURIComponent(location.pathname + location.search);
+    return <Navigate to={`/login?return_to=${returnTo}`} replace />;
   }
 
   // ADMIN has full access across all routes

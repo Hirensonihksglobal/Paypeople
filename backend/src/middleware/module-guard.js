@@ -41,8 +41,8 @@ export const requireModule = (moduleId) => async (req, res, next) => {
       return next(new AppError(401, 'SESSION_INVALID', 'Authentication required'));
     }
 
-    // System Admins bypass organization module restrictions for platform administration
-    if (user.role === 'SYSTEM_ADMIN') {
+    // System Admins and Admins bypass organization module restrictions for platform administration
+    if (user.role === 'SYSTEM_ADMIN' || user.role === 'ADMIN') {
       return next();
     }
 

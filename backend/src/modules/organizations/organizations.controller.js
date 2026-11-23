@@ -2,6 +2,7 @@ import * as orgService from './organizations.service.js';
 import { MODULE_REGISTRY } from './modules.registry.js';
 import { AppError } from '../../shared/errors.js';
 import { prisma } from '../../shared/prisma.js';
+import { getCache, setCache, invalidateCachePattern } from '../../shared/redis.js';
 
 async function resolveOrganizationId(req, preferParam = false) {
   const user = req.user;
@@ -32,7 +33,12 @@ export async function getRegistry(req, res, next) {
 
 export async function list(req, res, next) {
   try {
+    const cached = await getCache('organizations:list');
+    if (cached) {
+      return res.status(200).json({ success: true, data: cached, _cached: true });
+    }
     const orgs = await orgService.listOrganizations();
+    await setCache('organizations:list', orgs, 120);
     return res.status(200).json({
       success: true,
       data: orgs,
@@ -74,6 +80,8 @@ export async function get(req, res, next) {
 export async function create(req, res, next) {
   try {
     const org = await orgService.createOrganization(req.body);
+    await invalidateCachePattern('organizations:*');
+    await invalidateCachePattern('dashboard:*');
     return res.status(201).json({
       success: true,
       data: org,
@@ -96,6 +104,8 @@ export async function update(req, res, next) {
     }
 
     const updated = await orgService.updateOrganization(orgId, req.body);
+    await invalidateCachePattern('organizations:*');
+    await invalidateCachePattern('dashboard:*');
     return res.status(200).json({
       success: true,
       data: updated,

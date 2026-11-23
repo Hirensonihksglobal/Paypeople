@@ -7,9 +7,9 @@
 $neu-bg: #eef2f6;
 $neu-surface: #ffffff;
 $neu-surface-soft: #f4f7fb;
-$neu-accent: #2563eb;
-$neu-accent-hover: #1d4ed8;
-$neu-accent-light: #dbeafe;
+$neu-accent: var(--primary, #7c3aed);
+$neu-accent-hover: var(--primary-hover, #6d28d9);
+$neu-accent-light: var(--primary-light, #f5f3ff);
 $neu-text: #1e293b;
 $neu-text-muted: #64748b;
 $neu-text-light: #94a3b8;
@@ -29,7 +29,7 @@ $neu-shadow-raised: 6px 6px 14px rgba(166, 180, 200, 0.45), -6px -6px 14px rgba(
 $neu-shadow-raised-hover: 8px 8px 18px rgba(166, 180, 200, 0.55), -8px -8px 18px rgba(255, 255, 255, 1);
 $neu-shadow-sm: 3px 3px 8px rgba(166, 180, 200, 0.35), -3px -3px 8px rgba(255, 255, 255, 0.9);
 $neu-shadow-inset: inset 2px 2px 5px rgba(166, 180, 200, 0.38), inset -2px -2px 5px rgba(255, 255, 255, 0.85);
-$neu-shadow-inset-focus: inset 2px 2px 5px rgba(37, 99, 235, 0.25), inset -2px -2px 5px rgba(255, 255, 255, 0.9), 0 0 0 2px rgba(37, 99, 235, 0.2);
+$neu-shadow-inset-focus: inset 2px 2px 5px rgba(var(--primary-rgb, 124, 58, 237), 0.25), inset -2px -2px 5px rgba(255, 255, 255, 0.9), 0 0 0 2px rgba(var(--primary-rgb, 124, 58, 237), 0.2);
 
 $neu-radius-sm: 8px;
 $neu-radius-md: 12px;
@@ -65,18 +65,18 @@ $neu-transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 @mixin neu-btn-primary {
-  background: $neu-accent;
-  color: #ffffff;
+  background: var(--primary, #7c3aed);
+  color: var(--primary-contrast, #ffffff);
   border: none;
   border-radius: $neu-radius-md;
-  box-shadow: 4px 4px 12px rgba(37, 99, 235, 0.35), -3px -3px 8px rgba(255, 255, 255, 0.8);
+  box-shadow: 4px 4px 12px rgba(var(--primary-rgb, 124, 58, 237), 0.35), -3px -3px 8px rgba(255, 255, 255, 0.8);
   font-weight: 500;
   transition: $neu-transition;
   cursor: pointer;
 
   &:hover:not(:disabled) {
-    background: $neu-accent-hover;
-    box-shadow: 6px 6px 16px rgba(37, 99, 235, 0.45), -4px -4px 10px rgba(255, 255, 255, 0.9);
+    background: var(--primary-hover, #6d28d9);
+    box-shadow: 6px 6px 16px rgba(var(--primary-rgb, 124, 58, 237), 0.45), -4px -4px 10px rgba(255, 255, 255, 0.9);
     transform: translateY(-1px);
   }
 

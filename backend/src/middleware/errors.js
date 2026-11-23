@@ -4,6 +4,10 @@ import { logger } from '../shared/logger.js';
 import { Prisma } from '@prisma/client';
 
 export function notFound(req, res, next) {
+  if (req.method === 'GET' && req.accepts('html') && !req.originalUrl.startsWith('/api')) {
+    const frontendOrigin = (env.WEB_ORIGIN || 'http://localhost:5173').split(',')[0].trim();
+    return res.redirect(302, `${frontendOrigin}${req.originalUrl}`);
+  }
   next(new AppError(404, 'NOT_FOUND', `Route ${req.method} ${req.originalUrl} not found`));
 }
 
@@ -30,6 +34,11 @@ function mapKnownError(err) {
         return new AppError(400, 'VALIDATION_ERROR', 'Invalid identifier format');
       case 'P2010':
         return new AppError(400, 'VALIDATION_ERROR', 'Invalid data: value violates a database constraint');
+      case 'P1000':
+      case 'P1001':
+      case 'P1002':
+      case 'P1003':
+        return new AppError(503, 'DATABASE_UNAVAILABLE', 'Database server is momentarily connecting. Please retry in a moment.');
       default:
         return null;
     }

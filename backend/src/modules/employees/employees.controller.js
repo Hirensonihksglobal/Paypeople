@@ -1,4 +1,5 @@
 import * as employeeService from './employees.service.js';
+import { getCache, setCache } from '../../shared/redis.js';
 
 export async function listEmployees(req, res, next) {
   try {
@@ -157,7 +158,12 @@ export async function updateEmployeeStatus(req, res, next) {
 
 export async function listDepartments(req, res, next) {
   try {
+    const cached = await getCache('reference:departments');
+    if (cached) {
+      return res.status(200).json({ success: true, data: cached, _cached: true });
+    }
     const departments = await employeeService.listDepartments();
+    await setCache('reference:departments', departments, 180);
     return res.status(200).json({
       success: true,
       data: departments,
@@ -169,7 +175,12 @@ export async function listDepartments(req, res, next) {
 
 export async function listJobs(req, res, next) {
   try {
+    const cached = await getCache('reference:jobs');
+    if (cached) {
+      return res.status(200).json({ success: true, data: cached, _cached: true });
+    }
     const jobs = await employeeService.listJobs();
+    await setCache('reference:jobs', jobs, 180);
     return res.status(200).json({
       success: true,
       data: jobs,

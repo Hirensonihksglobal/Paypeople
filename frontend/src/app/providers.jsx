@@ -7,25 +7,38 @@ import { store } from '../store/store.js';
 import { queryClient } from '../lib/query-client.js';
 import { setCredentials, bootstrapDone } from '../store/slices/authSlice.js';
 import { ToastProvider } from '../components/ui/ToastContext.jsx';
+import { ThemeProvider } from '../context/ThemeContext.jsx';
+import OfflineBanner from '../components/ui/OfflineBanner.jsx';
+import ErrorBoundary from '../components/ui/ErrorBoundary.jsx';
 
 // ─── Inner component so it can use hooks inside <Provider> ───────────────────
 function AuthBootstrap({ children }) {
   const dispatch = useDispatch();
 
   useEffect(() => {
+    // If user is already on /login and explicitly redirected due to session expiry, skip network call
+    if (typeof window !== 'undefined' && window.location.pathname === '/login' && window.location.search.includes('session_expired')) {
+      dispatch(bootstrapDone());
+      return;
+    }
+
     // Silently restore session using the httpOnly session cookie
     api
       .get('/auth/me')
       .then(({ data }) => {
-        dispatch(
-          setCredentials({
-            user: data.data.user,
-            employee: data.data.employee,
-          })
-        );
+        if (data?.data?.user) {
+          dispatch(
+            setCredentials({
+              user: data.data.user,
+              employee: data.data.employee,
+            })
+          );
+        } else {
+          dispatch(bootstrapDone());
+        }
       })
       .catch(() => {
-        // No active session — user is guest
+        // No active session — user is guest / unauthenticated
         dispatch(bootstrapDone());
       });
   }, [dispatch]);
@@ -38,9 +51,14 @@ export default function Providers({ children }) {
     <Provider store={store}>
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
-          <ToastProvider>
-            <AuthBootstrap>{children}</AuthBootstrap>
-          </ToastProvider>
+          <ErrorBoundary>
+            <ToastProvider>
+              <ThemeProvider>
+                <OfflineBanner />
+                <AuthBootstrap>{children}</AuthBootstrap>
+              </ThemeProvider>
+            </ToastProvider>
+          </ErrorBoundary>
         </BrowserRouter>
       </QueryClientProvider>
     </Provider>

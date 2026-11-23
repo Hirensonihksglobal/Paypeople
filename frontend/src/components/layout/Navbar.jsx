@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
-import logo from '../../assets/logo.svg'
+import logo from '../../assets/paypeople-logo.png'
 import './Navbar.scss'
 
 const NAV_LINKS = [
@@ -9,6 +9,7 @@ const NAV_LINKS = [
   { label: 'How It Works', target: '#process' },
   { label: 'Pricing', target: '#pricing' },
   { label: 'FAQ', target: '#faq' },
+  { label: 'Contact', target: '#contact' },
 ]
 
 const Navbar = ({ onGetStarted }) => {
@@ -50,9 +51,9 @@ const Navbar = ({ onGetStarted }) => {
         {/* Left: Brand Logo & Title */}
         <Link to="/" className="navbar-brand">
           <div className="brand-icon-wrapper">
-            <img src={logo} alt="Pay365 Logo" className="brand-logo-img" />
+            <img src={logo} alt="Paypeople Logo" className="brand-logo-img" />
           </div>
-          <span className="brand-name">Pay365</span>
+          <span className="brand-name">Paypeople</span>
         </Link>
 
         {/* Center/Right: Navigation Links */}

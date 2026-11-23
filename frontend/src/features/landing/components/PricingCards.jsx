@@ -27,8 +27,8 @@ const PLANS = [
     desc: 'For organizations that need custom structures and controls.',
     price: 'Custom',
     per: 'pricing',
-    cta: 'Book a Call',
-    href: 'mailto:hello@pay365.dev',
+    cta: 'Contact on WhatsApp',
+    href: 'https://wa.me/919898243002',
     features: [
       'Custom salary structures & rule sets',
       'Advanced RBAC & audit requirements',

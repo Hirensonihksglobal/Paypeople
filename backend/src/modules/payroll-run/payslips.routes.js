@@ -9,7 +9,7 @@ import * as previewService from './preview.service.js';
 import { previewSchema } from './preview.schema.js';
 import { payslipFilterSchema } from './payslip.schema.js';
 
-const READ_ROLES = ['HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ADMIN'];
+const READ_ROLES = ['HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ADMIN', 'SYSTEM_ADMIN', 'ORG_ADMIN', 'HR_MANAGER'];
 
 // Reject malformed uuid path params early (Prisma would otherwise throw P2023).
 export const requireUuidParam = (name) => (req, res, next) => {

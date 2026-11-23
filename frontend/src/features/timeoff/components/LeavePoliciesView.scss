@@ -55,12 +55,12 @@
     transition: all 0.2s ease;
 
     &--primary {
-      background: #2563eb;
-      color: #ffffff;
-      box-shadow: 3px 3px 8px rgba(37, 99, 235, 0.35);
+      background: var(--primary, #7c3aed);
+      color: var(--primary-contrast, #ffffff);
+      box-shadow: 3px 3px 8px rgba(var(--primary-rgb, 124, 58, 237), 0.35);
 
       &:hover {
-        background: #1d4ed8;
+        background: var(--primary-hover, #6d28d9);
         transform: translateY(-1px);
       }
     }

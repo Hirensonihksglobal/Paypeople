@@ -210,14 +210,14 @@ export default function EmployeesPage() {
     let suggestedEmail = newEmp.email;
 
     // If email is empty or auto-generated, update it
-    if (!newEmp.email || newEmp.email.includes('@peoplepay360.io') || newEmp.email.includes('@pay365.dev')) {
+    if (!newEmp.email || newEmp.email.includes('@peoplepay360.io') || newEmp.email.includes('@pay365.dev') || newEmp.email.includes('@paypeople.dev')) {
       if (fn && ln) {
         let base = `${fn}.${ln}`;
         const countExisting = employees.filter((e) => e.email?.startsWith(base)).length;
         if (countExisting > 0) {
           base = `${base}${countExisting + 1}`;
         }
-        suggestedEmail = `${base}@pay365.dev`;
+        suggestedEmail = `${base}@paypeople.dev`;
       }
     }
 
@@ -475,7 +475,7 @@ export default function EmployeesPage() {
         <EmptyState
           icon={Users}
           title="No employees found"
-          hint={searchQuery || statusFilter !== 'ALL' || departmentFilter !== 'all' ? "Try adjusting your filters or search keywords." : "Get started by adding your first employee to Pay365."}
+          hint={searchQuery || statusFilter !== 'ALL' || departmentFilter !== 'all' ? "Try adjusting your filters or search keywords." : "Get started by adding your first employee to Paypeople."}
           actionLabel={searchQuery || statusFilter !== 'ALL' || departmentFilter !== 'all' ? "Reset Filters" : "New Employee"}
           onAction={() => {
             if (searchQuery || statusFilter !== 'ALL' || departmentFilter !== 'all') {
@@ -717,7 +717,7 @@ export default function EmployeesPage() {
                     <input
                       type="email"
                       required
-                      placeholder="e.g. vikram.rao@pay365.dev"
+                      placeholder="e.g. vikram.rao@paypeople.dev"
                       value={newEmp.email}
                       onChange={(e) => {
                         setNewEmp({ ...newEmp, email: e.target.value });

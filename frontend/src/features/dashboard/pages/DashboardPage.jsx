@@ -21,6 +21,7 @@ import {
   CheckSquare
 } from 'lucide-react';
 import { api } from '../../../lib/api.js';
+import { useModules } from '../../../hooks/useModules.js';
 import Skeleton from '../../../components/ui/Skeleton.jsx';
 import EmptyState from '../../../components/ui/EmptyState.jsx';
 import { useToast } from '../../../components/ui/ToastContext.jsx';
