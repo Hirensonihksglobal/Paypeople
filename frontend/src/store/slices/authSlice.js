@@ -24,6 +24,17 @@ const authSlice = createSlice({
     setOrganization(state, action) {
       state.organization = action.payload;
     },
+    updateHrmsSettings(state, action) {
+      if (!state.organization) return;
+      const settings = Array.isArray(state.organization.settings) ? [...state.organization.settings] : [];
+      const idx = settings.findIndex((s) => s.category === 'hrms');
+      if (idx !== -1) {
+        settings[idx] = { ...settings[idx], config: action.payload };
+      } else {
+        settings.push({ category: 'hrms', config: action.payload });
+      }
+      state.organization = { ...state.organization, settings };
+    },
     updateOrganizationModule(state, action) {
       const { moduleId, isEnabled, settings } = action.payload;
       if (state.organization && state.organization.modules) {
@@ -50,5 +61,5 @@ const authSlice = createSlice({
   },
 });
 
-export const { setCredentials, setUser, setOrganization, updateOrganizationModule, bootstrapDone, logoutSuccess } = authSlice.actions;
+export const { setCredentials, setUser, setOrganization, updateHrmsSettings, updateOrganizationModule, bootstrapDone, logoutSuccess } = authSlice.actions;
 export default authSlice.reducer;

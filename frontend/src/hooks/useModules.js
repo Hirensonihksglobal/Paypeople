@@ -2,23 +2,54 @@ import { useSelector, useDispatch } from 'react-redux';
 import { updateOrganizationModule } from '../store/slices/authSlice.js';
 import { api } from '../lib/api.js';
 
+export const DEFAULT_HRMS_SETTINGS = {
+  overtimePayEnabled: true,
+  overtimeRateType: 'MULTIPLIER',
+  overtimeMultiplier: 1.5,
+  overtimeFixedHourlyRate: 0,
+  overtimeStandardDailyHours: 8,
+  overtimeStandardMonthlyDays: 22,
+  overtimeRequireApproval: false,
+  automaticAttendanceEnabled: false,
+  automaticAttendanceDefaultLocation: 'OFFICE',
+  workFromHomeEnabled: true,
+  workFromOfficeEnabled: true,
+  clientLocationEnabled: true,
+  otherLocationEnabled: true,
+  employeeSelfServiceEnabled: true,
+  employeePayslipDownloadEnabled: true,
+  performanceReviewEnabled: true,
+  companyPoliciesEnabled: true,
+  employeeDocumentUploadEnabled: true,
+  showBirthdaysOnDashboard: true,
+};
+
 export function useModules() {
   const dispatch = useDispatch();
   const organization = useSelector((s) => s.auth.organization);
   const user = useSelector((s) => s.auth.user);
 
   const modules = organization?.modules || [];
+  const rawHrmsSetting = Array.isArray(organization?.settings)
+    ? organization.settings.find((s) => s.category === 'hrms')?.config
+    : null;
+  const hrmsSettings = {
+    ...DEFAULT_HRMS_SETTINGS,
+    ...(rawHrmsSetting && typeof rawHrmsSetting === 'object' ? rawHrmsSetting : {}),
+  };
 
   function isModuleEnabled(moduleId) {
-    // System admin sees all features for administration
     if (user?.role === 'SYSTEM_ADMIN') return true;
-
-    // Core modules always enabled
     if (moduleId === 'dashboard' || moduleId === 'employees') return true;
 
     const mod = modules.find((m) => m.moduleId === moduleId);
-    if (!mod) return true; // Default fallback to enabled if not explicitly disabled
+    if (!mod) return true;
     return mod.isEnabled && mod.isAvailable !== false;
+  }
+
+  function isHrmsEnabled(flagKey) {
+    if (hrmsSettings[flagKey] === false) return false;
+    return true;
   }
 
   function getModuleSettings(moduleId) {
@@ -43,7 +74,6 @@ export function useModules() {
       });
       return res.data;
     } catch (err) {
-      // Revert if API failed
       dispatch(updateOrganizationModule({ moduleId, isEnabled: !isEnabled }));
       throw err;
     }
@@ -52,6 +82,8 @@ export function useModules() {
   return {
     organization,
     modules,
+    hrmsSettings,
+    isHrmsEnabled,
     isModuleEnabled,
     isSubmoduleEnabled,
     getModuleSettings,

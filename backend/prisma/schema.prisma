@@ -14,6 +14,7 @@ enum Role {
   HR_MANAGER
   HR_PAYROLL_USER
   HR_PAYROLL_MANAGER
+  MANAGER
   EMPLOYEE
 }
 
@@ -57,6 +58,7 @@ enum AttendanceStatus {
 enum AttendanceSource {
   SELF
   HR
+  AUTO
 }
 
 enum TimeOffUnit {
@@ -216,14 +218,19 @@ model Employee {
   managerId         String?        @map("manager_id") @db.Uuid
   workingScheduleId String?        @map("working_schedule_id") @db.Uuid
   leavePolicyId     String?        @map("leave_policy_id") @db.Uuid
-  bankAccountName    String?             @map("bank_account_name") @db.VarChar(120)
-  bankAccountNumber  String?             @map("bank_account_number") @db.VarChar(34)
-  bankIfsc           String?             @map("bank_ifsc") @db.VarChar(20)
-  weddingAnniversary DateTime?           @map("wedding_anniversary") @db.Date
-  celebrationOptOut  Boolean             @default(false) @map("celebration_opt_out")
-  customValues       Json?               @default("{}") @map("custom_values") @db.JsonB
-  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  bankAccountName       String?    @map("bank_account_name") @db.VarChar(120)
+  bankAccountNumber     String?    @map("bank_account_number") @db.VarChar(34)
+  bankIfsc              String?    @map("bank_ifsc") @db.VarChar(20)
+  panNumber             String?    @map("pan_number") @db.VarChar(20)
+  workBranch            String?    @map("work_branch") @db.VarChar(80)
+  probationEndDate      DateTime?  @map("probation_end_date") @db.Date
+  noticePeriodStartDate DateTime?  @map("notice_period_start_date") @db.Date
+  noticePeriodEndDate   DateTime?  @map("notice_period_end_date") @db.Date
+  weddingAnniversary    DateTime?  @map("wedding_anniversary") @db.Date
+  celebrationOptOut     Boolean    @default(false) @map("celebration_opt_out")
+  customValues          Json?      @default("{}") @map("custom_values") @db.JsonB
+  createdAt             DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   organization        Organization?        @relation("OrgEmployees", fields: [organizationId], references: [id], onDelete: SetNull)
   user                User?                @relation("UserEmployee")
@@ -244,6 +251,10 @@ model Employee {
   employeeEvents      EmployeeEvent[]      @relation("EmployeeEvents")
   reimbursementClaims ReimbursementClaim[] @relation("EmployeeReimbursements")
   advances            EmployeeAdvance[]    @relation("EmployeeAdvances")
+  documents           EmployeeDocument[]   @relation("EmployeeDocuments")
+  references          EmployeeReference[]  @relation("EmployeeReferences")
+  reviewAssignments   PerformanceReviewAssignment[] @relation("EmployeeReviews")
+  policyAcknowledgements PolicyAcknowledgement[] @relation("EmployeePolicyAcknowledgements")
 
   @@index([organizationId])
   @@index([departmentId])
@@ -314,23 +325,29 @@ model Contract {
 }
 
 model Attendance {
-  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  employeeId     String           @map("employee_id") @db.Uuid
-  attendanceDate DateTime         @map("attendance_date") @db.Date
-  checkIn        DateTime         @map("check_in") @db.Timestamptz(6)
-  checkOut       DateTime?        @map("check_out") @db.Timestamptz(6)
-  workedHours    Decimal?         @map("worked_hours") @db.Decimal(5, 2)
-  overtimeHours  Decimal          @default(0) @map("overtime_hours") @db.Decimal(5, 2)
-  status         AttendanceStatus
-  source         AttendanceSource
-  note           String?
-  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                    String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employeeId            String           @map("employee_id") @db.Uuid
+  attendanceDate        DateTime         @map("attendance_date") @db.Date
+  checkIn               DateTime         @map("check_in") @db.Timestamptz(6)
+  checkOut              DateTime?        @map("check_out") @db.Timestamptz(6)
+  workedHours           Decimal?         @map("worked_hours") @db.Decimal(5, 2)
+  overtimeHours         Decimal          @default(0) @map("overtime_hours") @db.Decimal(5, 2)
+  approvedOvertimeHours Decimal?         @map("approved_overtime_hours") @db.Decimal(5, 2)
+  overtimeApproved      Boolean          @default(true) @map("overtime_approved")
+  status                AttendanceStatus
+  source                AttendanceSource
+  workLocation          String?          @default("OFFICE") @map("work_location") @db.VarChar(20)
+  workLocationNote      String?          @map("work_location_note") @db.VarChar(160)
+  isManualOverride      Boolean          @default(false) @map("is_manual_override")
+  note                  String?
+  createdAt             DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   employee Employee @relation("EmployeeAttendance", fields: [employeeId], references: [id], onDelete: Restrict)
 
   @@unique([employeeId, attendanceDate])
   @@index([attendanceDate])
+  @@index([workLocation])
   @@map("attendance")
 }
 
@@ -617,6 +634,13 @@ model Organization {
   advanceTypes            AdvanceType[]           @relation("OrgAdvanceTypes")
   advancePolicies         AdvancePolicy[]         @relation("OrgAdvancePolicies")
   advances                EmployeeAdvance[]       @relation("OrgAdvances")
+  attendanceAutomationLogs AttendanceAutomationLog[] @relation("OrgAttendanceAutomationLogs")
+  employeeDocuments       EmployeeDocument[]      @relation("OrgEmployeeDocuments")
+  employeeReferences      EmployeeReference[]     @relation("OrgEmployeeReferences")
+  performanceTemplates    PerformanceTemplate[]   @relation("OrgPerformanceTemplates")
+  performanceReviews      PerformanceReviewAssignment[] @relation("OrgPerformanceReviews")
+  companyPolicies         CompanyPolicy[]         @relation("OrgCompanyPolicies")
+  policyAcknowledgements  PolicyAcknowledgement[] @relation("OrgPolicyAcknowledgements")
 
   @@map("organizations")
 }
@@ -1057,4 +1081,265 @@ model AdvanceAudit {
   advance EmployeeAdvance @relation("AdvanceAudits", fields: [advanceId], references: [id], onDelete: Cascade)
 
   @@map("advance_audits")
+}
+
+// ─── Attendance Automation Logs ────────────────────────────────────────────
+
+model AttendanceAutomationLog {
+  id                       String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId           String   @map("organization_id") @db.Uuid
+  runDate                  DateTime @map("run_date") @db.Date
+  triggerType              String   @default("MANUAL") @map("trigger_type") @db.VarChar(20)
+  triggeredById            String?  @map("triggered_by_id") @db.Uuid
+  processedCount           Int      @default(0) @map("processed_count")
+  markedPresentCount       Int      @default(0) @map("marked_present_count")
+  markedLeaveCount         Int      @default(0) @map("marked_leave_count")
+  skippedManualCount       Int      @default(0) @map("skipped_manual_count")
+  skippedHolidayOrOffCount Int      @default(0) @map("skipped_holiday_or_off_count")
+  details                  Json?    @db.JsonB
+  createdAt                DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation("OrgAttendanceAutomationLogs", fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, runDate])
+  @@map("attendance_automation_logs")
+}
+
+// ─── Employee Documents & Versions ─────────────────────────────────────────
+
+model EmployeeDocument {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId  String    @map("organization_id") @db.Uuid
+  employeeId      String    @map("employee_id") @db.Uuid
+  title           String    @db.VarChar(160)
+  category        String    @db.VarChar(50)
+  description     String?
+  isConfidential  Boolean   @default(false) @map("is_confidential")
+  employeeVisible Boolean   @default(true) @map("employee_visible")
+  currentVersion  Int       @default(1) @map("current_version")
+  isArchived      Boolean   @default(false) @map("is_archived")
+  archivedAt      DateTime? @map("archived_at") @db.Timestamptz(6)
+  archivedById    String?   @map("archived_by_id") @db.Uuid
+  createdById     String?   @map("created_by_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization              @relation("OrgEmployeeDocuments", fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee                  @relation("EmployeeDocuments", fields: [employeeId], references: [id], onDelete: Cascade)
+  versions     EmployeeDocumentVersion[] @relation("DocumentVersions")
+
+  @@index([organizationId, employeeId, isArchived])
+  @@index([employeeId, category])
+  @@map("employee_documents")
+}
+
+model EmployeeDocumentVersion {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  documentId     String   @map("document_id") @db.Uuid
+  versionNumber  Int      @map("version_number")
+  originalName   String   @map("original_name") @db.VarChar(255)
+  storedFileName String   @map("stored_file_name") @db.VarChar(255)
+  storagePath    String   @map("storage_path")
+  mimeType       String   @map("mime_type") @db.VarChar(120)
+  fileSize       Int      @map("file_size")
+  notes          String?
+  uploadedById   String?  @map("uploaded_by_id") @db.Uuid
+  uploadedByName String?  @map("uploaded_by_name") @db.VarChar(120)
+  uploadedAt     DateTime @default(now()) @map("uploaded_at") @db.Timestamptz(6)
+
+  document EmployeeDocument @relation("DocumentVersions", fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, versionNumber])
+  @@map("employee_document_versions")
+}
+
+// ─── Employee References ───────────────────────────────────────────────────
+
+model EmployeeReference {
+  id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId        String    @map("organization_id") @db.Uuid
+  employeeId            String    @map("employee_id") @db.Uuid
+  referenceName         String    @map("reference_name") @db.VarChar(140)
+  referenceEmployeeCode String?   @map("reference_employee_code") @db.VarChar(30)
+  relationship          String    @db.VarChar(80)
+  designation           String?   @db.VarChar(120)
+  companyName           String?   @map("company_name") @db.VarChar(140)
+  contactNumber         String?   @map("contact_number") @db.VarChar(30)
+  email                 String?   @db.VarChar(255)
+  referenceType         String    @default("INTERNAL") @map("reference_type") @db.VarChar(40)
+  remarks               String?
+  addedAt               DateTime  @default(now()) @map("added_at") @db.Timestamptz(6)
+  addedById             String?   @map("added_by_id") @db.Uuid
+  addedByName           String?   @map("added_by_name") @db.VarChar(120)
+  updatedById           String?   @map("updated_by_id") @db.Uuid
+  updatedByName         String?   @map("updated_by_name") @db.VarChar(120)
+  isArchived            Boolean   @default(false) @map("is_archived")
+  archivedAt            DateTime? @map("archived_at") @db.Timestamptz(6)
+  archivedById          String?   @map("archived_by_id") @db.Uuid
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation("OrgEmployeeReferences", fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation("EmployeeReferences", fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, employeeId, isArchived])
+  @@map("employee_references")
+}
+
+// ─── Performance Review System ─────────────────────────────────────────────
+
+model PerformanceTemplate {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(140)
+  description    String?
+  reviewCycle    String   @default("ANNUAL") @map("review_cycle") @db.VarChar(30)
+  ratingScaleMax Int      @default(5) @map("rating_scale_max")
+  questions      Json     @default("[]") @db.JsonB
+  isActive       Boolean  @default(true) @map("is_active")
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization                  @relation("OrgPerformanceTemplates", fields: [organizationId], references: [id], onDelete: Cascade)
+  assignments  PerformanceReviewAssignment[] @relation("TemplateAssignments")
+
+  @@index([organizationId, isActive])
+  @@map("performance_templates")
+}
+
+model PerformanceReviewAssignment {
+  id                   String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId       String    @map("organization_id") @db.Uuid
+  templateId           String    @map("template_id") @db.Uuid
+  employeeId           String    @map("employee_id") @db.Uuid
+  reviewerId           String?   @map("reviewer_id") @db.Uuid
+  title                String    @db.VarChar(160)
+  reviewCycle          String    @default("ANNUAL") @map("review_cycle") @db.VarChar(30)
+  reviewPeriodLabel    String    @map("review_period_label") @db.VarChar(80)
+  periodStart          DateTime  @map("period_start") @db.Date
+  periodEnd            DateTime  @map("period_end") @db.Date
+  dueDate              DateTime  @map("due_date") @db.Date
+  status               String    @default("PENDING") @db.VarChar(30)
+  selfRating           Decimal?  @map("self_rating") @db.Decimal(4, 2)
+  selfAchievements     String?   @map("self_achievements")
+  selfChallenges       String?   @map("self_challenges")
+  trainingRequirements String?   @map("training_requirements")
+  selfSubmittedAt      DateTime? @map("self_submitted_at") @db.Timestamptz(6)
+  managerRating        Decimal?  @map("manager_rating") @db.Decimal(4, 2)
+  managerComments      String?   @map("manager_comments")
+  managerReviewedAt    DateTime? @map("manager_reviewed_at") @db.Timestamptz(6)
+  finalizedAt          DateTime? @map("finalized_at") @db.Timestamptz(6)
+  finalizedById        String?   @map("finalized_by_id") @db.Uuid
+  isArchived           Boolean   @default(false) @map("is_archived")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization               @relation("OrgPerformanceReviews", fields: [organizationId], references: [id], onDelete: Cascade)
+  template     PerformanceTemplate        @relation("TemplateAssignments", fields: [templateId], references: [id], onDelete: Restrict)
+  employee     Employee                   @relation("EmployeeReviews", fields: [employeeId], references: [id], onDelete: Cascade)
+  responses    PerformanceReviewResponse[] @relation("AssignmentResponses")
+
+  @@index([organizationId, employeeId, status])
+  @@index([organizationId, dueDate])
+  @@map("performance_review_assignments")
+}
+
+model PerformanceReviewResponse {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  assignmentId   String   @map("assignment_id") @db.Uuid
+  questionId     String   @map("question_id") @db.VarChar(60)
+  questionText   String   @map("question_text")
+  questionType   String   @default("TEXT") @map("question_type") @db.VarChar(20)
+  answerText     String?  @map("answer_text")
+  selfRating     Int?     @map("self_rating")
+  managerComment String?  @map("manager_comment")
+  managerRating  Int?     @map("manager_rating")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  assignment PerformanceReviewAssignment @relation("AssignmentResponses", fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  @@unique([assignmentId, questionId])
+  @@map("performance_review_responses")
+}
+
+// ─── Company Policies & Acknowledgements ───────────────────────────────────
+
+model CompanyPolicy {
+  id                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId          String    @map("organization_id") @db.Uuid
+  title                   String    @db.VarChar(160)
+  category                String    @db.VarChar(50)
+  summary                 String?
+  status                  String    @default("DRAFT") @db.VarChar(20)
+  currentVersion          Int       @default(1) @map("current_version")
+  requiresAcknowledgement Boolean   @default(false) @map("requires_acknowledgement")
+  effectiveDate           DateTime  @map("effective_date") @db.Date
+  createdById             String?   @map("created_by_id") @db.Uuid
+  updatedById             String?   @map("updated_by_id") @db.Uuid
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization     Organization           @relation("OrgCompanyPolicies", fields: [organizationId], references: [id], onDelete: Cascade)
+  versions         CompanyPolicyVersion[] @relation("PolicyVersions")
+  acknowledgements PolicyAcknowledgement[]  @relation("PolicyAcknowledgements")
+
+  @@index([organizationId, status, category])
+  @@map("company_policies")
+}
+
+model CompanyPolicyVersion {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  policyId        String    @map("policy_id") @db.Uuid
+  versionNumber   Int       @map("version_number")
+  content         String?
+  pdfOriginalName String?   @map("pdf_original_name") @db.VarChar(255)
+  pdfStoredName   String?   @map("pdf_stored_name") @db.VarChar(255)
+  pdfStoragePath  String?   @map("pdf_storage_path")
+  pdfMimeType     String?   @map("pdf_mime_type") @db.VarChar(120)
+  pdfSize         Int?      @map("pdf_size")
+  effectiveDate   DateTime  @map("effective_date") @db.Date
+  changeNotes     String?   @map("change_notes")
+  publishedAt     DateTime? @map("published_at") @db.Timestamptz(6)
+  createdById     String?   @map("created_by_id") @db.Uuid
+  createdByName   String?   @map("created_by_name") @db.VarChar(120)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  policy           CompanyPolicy           @relation("PolicyVersions", fields: [policyId], references: [id], onDelete: Cascade)
+  acknowledgements PolicyAcknowledgement[] @relation("PolicyVersionAcknowledgements")
+
+  @@unique([policyId, versionNumber])
+  @@map("company_policy_versions")
+}
+
+model PolicyAcknowledgement {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  policyId       String   @map("policy_id") @db.Uuid
+  versionId      String   @map("version_id") @db.Uuid
+  versionNumber  Int      @map("version_number")
+  employeeId     String   @map("employee_id") @db.Uuid
+  acknowledgedAt DateTime @default(now()) @map("acknowledged_at") @db.Timestamptz(6)
+  ipAddress      String?  @map("ip_address") @db.VarChar(64)
+
+  organization Organization         @relation("OrgPolicyAcknowledgements", fields: [organizationId], references: [id], onDelete: Cascade)
+  policy       CompanyPolicy        @relation("PolicyAcknowledgements", fields: [policyId], references: [id], onDelete: Cascade)
+  version      CompanyPolicyVersion @relation("PolicyVersionAcknowledgements", fields: [versionId], references: [id], onDelete: Cascade)
+  employee     Employee             @relation("EmployeePolicyAcknowledgements", fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([policyId, versionId, employeeId])
+  @@index([organizationId, employeeId])
+  @@map("policy_acknowledgements")
+}
+
+// ─── Express Session Store (connect-pg-simple) ──────────────────────────────
+
+model Session {
+  sid    String   @id @db.VarChar
+  sess   Json     @db.Json
+  expire DateTime @db.Timestamp(6)
+
+  @@index([expire], map: "IDX_session_expire")
+  @@map("sessions")
 }

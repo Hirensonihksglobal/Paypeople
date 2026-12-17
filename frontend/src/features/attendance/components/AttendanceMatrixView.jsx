@@ -23,6 +23,7 @@ import { api } from '../../../lib/api.js';
 import Skeleton from '../../../components/ui/Skeleton.jsx';
 import EmptyState from '../../../components/ui/EmptyState.jsx';
 import { useToast } from '../../../components/ui/ToastContext.jsx';
+import { WorkLocationBadge, WORK_LOCATION_OPTIONS } from './WorkLocationModal.jsx';
 import './AttendanceMatrixView.scss';
 
 const PRESETS = [
@@ -95,6 +96,7 @@ export default function AttendanceMatrixView({ onSwitchToLogs }) {
   const [selectedDept, setSelectedDept] = useState('');
   const [selectedJob, setSelectedJob] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('');
+  const [selectedWorkLocation, setSelectedWorkLocation] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Data
@@ -147,6 +149,7 @@ export default function AttendanceMatrixView({ onSwitchToLogs }) {
       if (selectedDept) params.set('department_id', selectedDept);
       if (selectedJob) params.set('designation_id', selectedJob);
       if (selectedStatus) params.set('status', selectedStatus);
+      if (selectedWorkLocation) params.set('work_location', selectedWorkLocation);
       if (searchQuery.trim()) params.set('search', searchQuery.trim());
 
       const res = await api.get(`/attendance/matrix?${params.toString()}`);
@@ -156,7 +159,7 @@ export default function AttendanceMatrixView({ onSwitchToLogs }) {
     } finally {
       setLoading(false);
     }
-  }, [startDate, endDate, selectedDept, selectedJob, selectedStatus, searchQuery, toast]);
+  }, [startDate, endDate, selectedDept, selectedJob, selectedStatus, selectedWorkLocation, searchQuery, toast]);
 
   useEffect(() => {
     fetchMatrix();
@@ -424,6 +427,21 @@ export default function AttendanceMatrixView({ onSwitchToLogs }) {
               <option value="ACTIVE">Active Employees</option>
               <option value="ON_LEAVE">On Leave</option>
               <option value="TERMINATED">Terminated</option>
+            </select>
+          </div>
+
+          <div className="matrix-filter-group">
+            <select
+              className="matrix-select"
+              value={selectedWorkLocation}
+              onChange={(e) => setSelectedWorkLocation(e.target.value)}
+            >
+              <option value="">All Work Locations</option>
+              {WORK_LOCATION_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.shortLabel}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -794,6 +812,29 @@ export default function AttendanceMatrixView({ onSwitchToLogs }) {
                     {selectedCell.cell.checkOut || '—'}
                   </span>
                 </div>
+
+                <div className="matrix-detail-item">
+                  <span className="matrix-detail-label">Work Location</span>
+                  <span className="matrix-detail-value" style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                    {selectedCell.cell.workLocation ? (
+                      <WorkLocationBadge location={selectedCell.cell.workLocation} />
+                    ) : (
+                      '—'
+                    )}
+                    {selectedCell.cell.workLocationNote && (
+                      <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                        {selectedCell.cell.workLocationNote}
+                      </span>
+                    )}
+                  </span>
+                </div>
+
+                {selectedCell.cell.source && (
+                  <div className="matrix-detail-item">
+                    <span className="matrix-detail-label">Entry Source</span>
+                    <span className="matrix-detail-value">{selectedCell.cell.source}</span>
+                  </div>
+                )}
 
                 <div className="matrix-detail-item">
                   <span className="matrix-detail-label">Worked Hours</span>

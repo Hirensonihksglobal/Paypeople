@@ -38,6 +38,16 @@ export async function getSummaryKPIs(filters) {
       ${departmentId ? Prisma.sql`AND e.department_id = ${departmentId}::uuid` : Prisma.empty}
   `;
 
+  const [overtimePayAgg] = await prisma.$queryRaw`
+    SELECT COALESCE(SUM(l.amount), 0)::float8 AS total_overtime_pay
+    FROM payslip_lines l
+    JOIN payslips p ON p.id = l.payslip_id
+    JOIN employees e ON e.id = p.employee_id
+    WHERE p.period_end >= ${start} AND p.period_start <= ${end}
+      AND l.code IN ('OT_PAY', 'OVERTIME', 'OT')
+      ${departmentId ? Prisma.sql`AND e.department_id = ${departmentId}::uuid` : Prisma.empty}
+  `;
+
   const [timeOffAgg] = await prisma.$queryRaw`
     SELECT
       COALESCE(SUM(r.days), 0)::float8 AS total_leave_days
@@ -69,6 +79,7 @@ export async function getSummaryKPIs(filters) {
       total_leave_days: Number(timeOffAgg?.total_leave_days || 0),
       exception_count: Number(attendanceAgg?.exception_count || 0),
       total_overtime_hours: Number(attendanceAgg?.total_overtime_hours || 0),
+      total_overtime_pay: Number(overtimePayAgg?.total_overtime_pay || 0),
     },
     meta: {
       report: 'summary-kpis',
@@ -270,6 +281,7 @@ export async function getEmployeePayslipSummary(filters) {
       COALESCE(p.gross, 0)::float8 AS gross,
       COALESCE(p.deductions, 0)::float8 AS deductions,
       COALESCE(p.net, 0)::float8 AS net,
+      COALESCE((SELECT SUM(l.amount) FROM payslip_lines l WHERE l.payslip_id = p.id AND l.code IN ('OT_PAY', 'OVERTIME', 'OT')), 0)::float8 AS overtime_pay,
       p.status AS status
     FROM payslips p
     JOIN employees e ON e.id = p.employee_id
@@ -293,6 +305,7 @@ export async function getEmployeePayslipSummary(filters) {
       period_start: String(r.period_start),
       period_end: String(r.period_end),
       worked_days: Number(r.worked_days || 0),
+      overtime_pay: Number(r.overtime_pay || 0),
       gross: Number(r.gross || 0),
       deductions: Number(r.deductions || 0),
       net: Number(r.net || 0),

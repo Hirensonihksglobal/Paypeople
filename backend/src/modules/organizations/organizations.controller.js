@@ -1,4 +1,5 @@
 import * as orgService from './organizations.service.js';
+import * as hrmsSettingsService from './hrms-settings.service.js';
 import { MODULE_REGISTRY } from './modules.registry.js';
 import { AppError } from '../../shared/errors.js';
 import { prisma } from '../../shared/prisma.js';
@@ -249,6 +250,34 @@ export async function deleteCustomField(req, res, next) {
     return res.status(200).json({
       success: true,
       data: { id: fieldId },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getHrmsSettings(req, res, next) {
+  try {
+    const orgId = await resolveOrganizationId(req, Boolean(req.params.id));
+    const config = await hrmsSettingsService.getOrgHrmsSettings(orgId);
+    return res.status(200).json({
+      success: true,
+      data: config,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateHrmsSettings(req, res, next) {
+  try {
+    const orgId = await resolveOrganizationId(req, Boolean(req.params.id));
+    const updated = await hrmsSettingsService.updateOrgHrmsSettings(orgId, req.body, req.user?.id);
+    await invalidateCachePattern('organizations:*');
+    await invalidateCachePattern('dashboard:*');
+    return res.status(200).json({
+      success: true,
+      data: updated,
     });
   } catch (err) {
     next(err);

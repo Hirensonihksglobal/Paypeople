@@ -112,8 +112,11 @@ export async function createPayrun(data, actorId) {
   }
 
   return prisma.$transaction(async (tx) => {
+    const resolvedOrgId =
+      data.organization_id || employees[0]?.organizationId || structure.organizationId || null;
     const payrun = await tx.payrun.create({
       data: {
+        organizationId: resolvedOrgId,
         name: data.name,
         structureId: data.structure_id,
         periodStart: new Date(data.period_start),
@@ -139,7 +142,7 @@ export async function createPayrun(data, actorId) {
       structure: { id: structure.id, code: structure.code, name: structure.name },
       employees_count: data.employee_ids.length,
     };
-  });
+  }, { maxWait: 10000, timeout: 30000 });
 }
 
 // COMPUTE / VALIDATE / MARK_PAID / CANCEL — one endpoint, table-driven.

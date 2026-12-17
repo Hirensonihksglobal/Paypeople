@@ -48,6 +48,7 @@ export const MODULE_REGISTRY = [
       { id: 'attendanceCorrections', name: 'Correction Requests', description: 'Employee miss-punch correction workflow', default: true },
       { id: 'overtime', name: 'Overtime Tracking', description: 'Calculate and log hours worked beyond schedule', default: true },
       { id: 'wfh', name: 'Work From Home (WFH)', description: 'Allow WFH status tagging on attendance entries', default: true },
+      { id: 'autoAttendance', name: 'Automatic Attendance', description: 'Auto-mark scheduled working days as present unless on leave/holiday', default: false },
     ],
   },
   {
@@ -204,6 +205,33 @@ export const MODULE_REGISTRY = [
       { id: 'repaymentTracking', name: 'Repayment Schedule Ledger', description: 'Installment tracking, partial payment, and settlement', default: true },
       { id: 'payrollDeduction', name: 'Payroll Auto-Deduction', description: 'Automatically recover installments from monthly payslips', default: true },
       { id: 'advanceReports', name: 'Advances & Recovery Reports', description: 'Outstanding balances, overdue schedules, and audit trail', default: true },
+    ],
+  },
+  {
+    id: 'performance',
+    name: 'Performance Reviews',
+    description: 'Review templates, self-assessments, manager feedback, and appraisal history.',
+    icon: 'Award',
+    category: 'HR Tools',
+    isCore: false,
+    defaultEnabled: true,
+    dependencies: ['employees'],
+    availableSubmodules: [
+      { id: 'selfReview', name: 'Employee Self-Assessment', description: 'Allow employees to fill self-review forms', default: true },
+      { id: 'managerReview', name: 'Manager Evaluation', description: 'Manager ratings, comments, and finalization', default: true },
+    ],
+  },
+  {
+    id: 'policies',
+    name: 'Company Policies',
+    description: 'Publish policies, PDF handbooks, version history, and track employee acknowledgements.',
+    icon: 'BookOpen',
+    category: 'HR Tools',
+    isCore: false,
+    defaultEnabled: true,
+    dependencies: ['employees'],
+    availableSubmodules: [
+      { id: 'acknowledgements', name: 'Employee Acknowledgements', description: 'Track policy read & acceptance receipts', default: true },
     ],
   },
 ];

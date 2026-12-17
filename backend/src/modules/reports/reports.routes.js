@@ -5,7 +5,7 @@ import { validateQuery } from '../../middleware/validate.js';
 import { dashboardQuerySchema } from './reports.schema.js';
 import * as controller from './reports.controller.js';
 
-const REPORT_ROLES = ['HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ADMIN'];
+const REPORT_ROLES = ['HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ADMIN', 'ORG_ADMIN', 'SYSTEM_ADMIN', 'MANAGER'];
 
 const router = Router();
 
@@ -16,6 +16,12 @@ router.get(
   requireRole(...REPORT_ROLES),
   validateQuery(dashboardQuerySchema),
   controller.metrics
+);
+
+router.get(
+  '/hrms-overview',
+  requireRole(...REPORT_ROLES),
+  controller.hrmsOverview
 );
 
 export default router;

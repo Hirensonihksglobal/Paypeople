@@ -457,6 +457,7 @@ export default function ReportsPage() {
               </span>
               <span className="rep-kpi-card__sub">
                 {summaryKpis?.total_overtime_hours || 0} hrs overtime logged
+                {summaryKpis?.total_overtime_pay > 0 ? ` · ${inr(summaryKpis.total_overtime_pay)} paid` : ''}
               </span>
             </div>
           </div>
@@ -967,6 +968,7 @@ export default function ReportsPage() {
                     {renderSortableHeader('Contract Ref', 'contract_ref')}
                     {renderSortableHeader('Period', 'period_start')}
                     {renderSortableHeader('Worked Days', 'worked_days')}
+                    {renderSortableHeader('Overtime Pay', 'overtime_pay', true)}
                     {renderSortableHeader('Gross', 'gross', true)}
                     {renderSortableHeader('Deductions', 'deductions', true)}
                     {renderSortableHeader('Net Pay', 'net', true)}
@@ -983,6 +985,7 @@ export default function ReportsPage() {
                       <td>{r.contract_ref}</td>
                       <td style={{ fontSize: '12px' }}>{r.period_start} to {r.period_end}</td>
                       <td>{r.worked_days} days</td>
+                      <td className="rep-money" style={{ color: '#2563eb' }}>{inr(r.overtime_pay)}</td>
                       <td className="rep-money">{inr(r.gross)}</td>
                       <td className="rep-money" style={{ color: '#dc2626' }}>{inr(r.deductions)}</td>
                       <td className="rep-money" style={{ color: '#16a34a', fontWeight: 700 }}>{inr(r.net)}</td>
@@ -995,7 +998,7 @@ export default function ReportsPage() {
                   ))}
                   {employeePayslips.length === 0 && (
                     <tr>
-                      <td colSpan={11} className="rep-card__empty">No payslips found matching the filters.</td>
+                      <td colSpan={12} className="rep-card__empty">No payslips found matching the filters.</td>
                     </tr>
                   )}
                 </tbody>

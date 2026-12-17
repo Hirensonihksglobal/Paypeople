@@ -18,13 +18,18 @@ import {
   LogIn,
   LogOut,
   Coffee,
-  CheckSquare
+  CheckSquare,
+  ClipboardCheck,
+  BookOpen,
 } from 'lucide-react';
 import { api } from '../../../lib/api.js';
 import { useModules } from '../../../hooks/useModules.js';
 import Skeleton from '../../../components/ui/Skeleton.jsx';
 import EmptyState from '../../../components/ui/EmptyState.jsx';
 import { useToast } from '../../../components/ui/ToastContext.jsx';
+import WorkLocationModal, { WorkLocationBadge } from '../../attendance/components/WorkLocationModal.jsx';
+import EmployeePayslipsTab from '../../employees/components/EmployeePayslipsTab.jsx';
+import HrmsOverviewSection from '../components/HrmsOverviewSection.jsx';
 import './DashboardPage.scss';
 
 // Department color palette tokens
@@ -51,16 +56,23 @@ function formatFullINR(val) {
 function EmployeeSelfServiceDashboard({ user }) {
   const navigate = useNavigate();
   const toast = useToast();
-  const { isModuleEnabled } = useModules();
+  const { isModuleEnabled, isHrmsEnabled } = useModules();
   const isCelebrationsEnabled = isModuleEnabled('celebrations');
+  const isPerformanceEnabled = isModuleEnabled('performance') && isHrmsEnabled('performanceReviewEnabled');
+  const isPoliciesEnabled = isModuleEnabled('policies') && isHrmsEnabled('companyPoliciesEnabled');
 
   const [attendanceToday, setAttendanceToday] = useState(null);
   const [allocations, setAllocations] = useState([]);
   const [recentRequests, setRecentRequests] = useState([]);
-  const [myPayslips, setMyPayslips] = useState([]);
+  const [pendingReviews, setPendingReviews] = useState([]);
+  const [pendingPolicies, setPendingPolicies] = useState([]);
   const [upcomingEvents, setUpcomingEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
+  const [showLocationPicker, setShowLocationPicker] = useState(false);
+  const [pendingAction, setPendingAction] = useState(null); // 'checkin' | 'checkout'
+  const [selectedLocation, setSelectedLocation] = useState('OFFICE');
+  const [locationNote, setLocationNote] = useState('');
 
   const todayStr = new Date().toLocaleDateString('en-GB', {
     weekday: 'long',
@@ -76,13 +88,23 @@ function EmployeeSelfServiceDashboard({ user }) {
       const allocParams = user?.employee_id ? { employee_id: user.employee_id } : {};
       const reqParams = user?.employee_id ? { employee_id: user.employee_id } : {};
 
-      const [attRes, allocRes, reqRes, payslipsRes, celebRes] = await Promise.all([
+      const [attRes, allocRes, reqRes, celebRes, revRes, polRes] = await Promise.all([
         api.get('/attendance', { params: { start_date: todayISO, end_date: todayISO, ...(user?.employee_id ? { employee_id: user.employee_id } : {}) } }).catch(() => null),
         api.get('/time-off/allocations', { params: allocParams }).catch(() => null),
         api.get('/time-off/requests', { params: reqParams }).catch(() => null),
-        api.get('/me/payslips').catch(() => null),
         isCelebrationsEnabled ? api.get('/celebrations/upcoming', { params: { days: 14 } }).catch(() => null) : null,
+        isPerformanceEnabled ? api.get('/performance/assignments').catch(() => null) : null,
+        isPoliciesEnabled ? api.get('/policies').catch(() => null) : null,
       ]);
+
+      if (revRes?.data?.data) {
+        const revItems = Array.isArray(revRes.data.data) ? revRes.data.data : [];
+        setPendingReviews(revItems.filter((r) => r.status === 'PENDING' || r.status === 'IN_PROGRESS'));
+      }
+      if (polRes?.data?.data) {
+        const polItems = Array.isArray(polRes.data.data) ? polRes.data.data : [];
+        setPendingPolicies(polItems.filter((p) => p.requires_acknowledgement && !p.acknowledged_by_me));
+      }
 
       if (celebRes?.data?.data?.events) {
         setUpcomingEvents(celebRes.data.data.events);
@@ -122,64 +144,59 @@ function EmployeeSelfServiceDashboard({ user }) {
         setRecentRequests(items.slice(0, 5));
       }
 
-      if (payslipsRes?.data?.data) {
-        const items = Array.isArray(payslipsRes.data.data) ? payslipsRes.data.data : payslipsRes.data.data.items || [];
-        setMyPayslips(items);
-      }
     } catch (e) {
       console.warn('Error loading employee portal data:', e);
     } finally {
       setLoading(false);
     }
-  }, [user?.employee_id]);
+  }, [user?.employee_id, isCelebrationsEnabled, isPerformanceEnabled, isPoliciesEnabled]);
 
   useEffect(() => {
     loadSelfServiceData();
   }, [loadSelfServiceData]);
 
-  // Check In
-  const handleCheckIn = async () => {
-    setActionLoading(true);
-    try {
-      await api.post('/attendance/check-in', {});
-      toast.success('Successfully checked in!');
-      await loadSelfServiceData();
-    } catch (err) {
-      toast.error(err.response?.data?.error?.message || err.response?.data?.message || 'Check-in failed');
-    } finally {
-      setActionLoading(false);
-    }
+  // Check In (opens location picker)
+  const handleCheckIn = () => {
+    setPendingAction('checkin');
+    setSelectedLocation('OFFICE');
+    setLocationNote('');
+    setShowLocationPicker(true);
   };
 
-  // Check Out
-  const handleCheckOut = async () => {
-    setActionLoading(true);
-    try {
-      await api.post('/attendance/check-out', {});
-      toast.success('Successfully checked out!');
-      await loadSelfServiceData();
-    } catch (err) {
-      toast.error(err.response?.data?.error?.message || err.response?.data?.message || 'Check-out failed');
-    } finally {
-      setActionLoading(false);
-    }
+  // Check Out (opens location picker)
+  const handleCheckOut = () => {
+    setPendingAction('checkout');
+    setSelectedLocation(attendanceToday?.work_location || 'OFFICE');
+    setLocationNote(attendanceToday?.work_location_note || '');
+    setShowLocationPicker(true);
   };
 
-  // Download PDF
-  const handleDownloadPdf = async (id, period) => {
+  // Confirm Work Location and perform check-in / check-out
+  const handleLocationConfirm = async () => {
+    setShowLocationPicker(false);
+    setActionLoading(true);
     try {
-      const res = await api.get(`/payslips/${id}/pdf`, { responseType: 'blob' });
-      const blob = new Blob([res.data], { type: 'application/pdf' });
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', `payslip-${period || id}.pdf`);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
-    } catch {
-      toast.error('Failed to download payslip PDF');
+      const body = {
+        work_location: selectedLocation,
+        ...(locationNote.trim() ? { work_location_note: locationNote.trim() } : {}),
+      };
+      if (pendingAction === 'checkin') {
+        await api.post('/attendance/check-in', body);
+        toast.success('Successfully checked in!');
+      } else {
+        await api.post('/attendance/check-out', body);
+        toast.success('Successfully checked out!');
+      }
+      await loadSelfServiceData();
+    } catch (err) {
+      toast.error(
+        err.response?.data?.error?.message ||
+          err.response?.data?.message ||
+          (pendingAction === 'checkin' ? 'Check-in failed' : 'Check-out failed')
+      );
+    } finally {
+      setActionLoading(false);
+      setPendingAction(null);
     }
   };
 
@@ -228,10 +245,15 @@ function EmployeeSelfServiceDashboard({ user }) {
             gap: '1rem',
           }}
         >
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
-            <span style={{ fontSize: '0.75rem', color: '#bfdbfe', fontWeight: 600, textTransform: 'uppercase' }}>
-              Today's Attendance
-            </span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span style={{ fontSize: '0.75rem', color: '#bfdbfe', fontWeight: 600, textTransform: 'uppercase' }}>
+                Today's Attendance
+              </span>
+              {attendanceToday?.check_in && (
+                <WorkLocationBadge location={attendanceToday.work_location} compact />
+              )}
+            </div>
             <span style={{ fontSize: '1rem', fontWeight: 700 }}>
               {attendanceToday?.check_in
                 ? `In: ${new Date(attendanceToday.check_in).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`
@@ -479,92 +501,96 @@ function EmployeeSelfServiceDashboard({ user }) {
         )}
       </div>
 
-      {/* My Payslips Table */}
+      {/* Quick ESS Action Cards for Performance Reviews & Policies */}
+      {(isPerformanceEnabled || isPoliciesEnabled) && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1.25rem', marginBottom: '2rem' }}>
+          {isPerformanceEnabled && (
+            <button
+              type="button"
+              onClick={() => navigate('/performance')}
+              style={{
+                background: '#ffffff',
+                border: '1px solid #e2e8f0',
+                borderRadius: '14px',
+                padding: '1.15rem 1.35rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                cursor: 'pointer',
+                textAlign: 'left',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+                <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: '#eff6ff', color: '#2563eb', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <ClipboardCheck size={20} />
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#0f172a' }}>Self-Performance Reviews</div>
+                  <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                    {pendingReviews.length > 0
+                      ? `${pendingReviews.length} review form(s) awaiting your submission`
+                      : 'View assigned & completed reviews'}
+                  </div>
+                </div>
+              </div>
+              <ArrowRight size={16} color="#64748b" />
+            </button>
+          )}
+
+          {isPoliciesEnabled && (
+            <button
+              type="button"
+              onClick={() => navigate('/policies')}
+              style={{
+                background: '#ffffff',
+                border: '1px solid #e2e8f0',
+                borderRadius: '14px',
+                padding: '1.15rem 1.35rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                cursor: 'pointer',
+                textAlign: 'left',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+                <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: '#f0fdfa', color: '#0d9488', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <BookOpen size={20} />
+                </div>
+                <div>
+                  <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#0f172a' }}>Company Policies</div>
+                  <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                    {pendingPolicies.length > 0
+                      ? `${pendingPolicies.length} policy acknowledgement(s) required`
+                      : 'Read & download published company policies'}
+                  </div>
+                </div>
+              </div>
+              <ArrowRight size={16} color="#64748b" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* My Payslips (FY & Month Filters + Breakdown + PDF Download) */}
       <div style={{ background: '#fff', borderRadius: '16px', padding: '1.5rem', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
-        <h3 style={{ margin: '0 0 1rem 0', fontSize: '1.05rem', fontWeight: 700, color: '#0f172a' }}>
-          My Payslips History ({myPayslips.length})
-        </h3>
-
-        {myPayslips.length === 0 ? (
-          <EmptyState
-            icon={FileText}
-            title="No payslips generated yet"
-            description="Your salary payslips will appear here once payroll is processed and finalized."
-          />
-        ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>
-                  <th style={{ padding: '0.75rem 1rem', fontSize: '0.75rem', color: '#64748b' }}>Period</th>
-                  <th style={{ padding: '0.75rem 1rem', fontSize: '0.75rem', color: '#64748b' }}>Worked Days</th>
-                  <th style={{ padding: '0.75rem 1rem', fontSize: '0.75rem', color: '#64748b' }}>Gross Salary</th>
-                  <th style={{ padding: '0.75rem 1rem', fontSize: '0.75rem', color: '#64748b' }}>Deductions</th>
-                  <th style={{ padding: '0.75rem 1rem', fontSize: '0.75rem', color: '#64748b' }}>Net Take-Home</th>
-                  <th style={{ padding: '0.75rem 1rem', fontSize: '0.75rem', color: '#64748b' }}>Status</th>
-                  <th style={{ padding: '0.75rem 1rem', fontSize: '0.75rem', color: '#64748b', textAlign: 'right' }}>PDF</th>
-                </tr>
-              </thead>
-              <tbody>
-                {myPayslips.map((ps) => {
-                  const gross = `₹${Number(ps.gross_salary || 0).toLocaleString('en-IN')}`;
-                  const ded = `₹${Number(ps.total_deductions || 0).toLocaleString('en-IN')}`;
-                  const net = `₹${Number(ps.net_salary || 0).toLocaleString('en-IN')}`;
-
-                  return (
-                    <tr key={ps.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                      <td style={{ padding: '0.85rem 1rem', fontWeight: 600, color: '#0f172a' }}>
-                        {ps.period_start} — {ps.period_end}
-                      </td>
-                      <td style={{ padding: '0.85rem 1rem', color: '#475569' }}>
-                        {ps.worked_days} days
-                      </td>
-                      <td style={{ padding: '0.85rem 1rem', color: '#334155' }}>{gross}</td>
-                      <td style={{ padding: '0.85rem 1rem', color: '#dc2626' }}>-{ded}</td>
-                      <td style={{ padding: '0.85rem 1rem', fontWeight: 700, color: '#059669' }}>{net}</td>
-                      <td style={{ padding: '0.85rem 1rem' }}>
-                        <span
-                          style={{
-                            padding: '0.25rem 0.5rem',
-                            borderRadius: '999px',
-                            fontSize: '0.75rem',
-                            fontWeight: 600,
-                            background: '#ecfdf5',
-                            color: '#059669',
-                          }}
-                        >
-                          {ps.status || 'PAID'}
-                        </span>
-                      </td>
-                      <td style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>
-                        <button
-                          onClick={() => handleDownloadPdf(ps.id, ps.period_start)}
-                          style={{
-                            background: '#f1f5f9',
-                            border: '1px solid #cbd5e1',
-                            borderRadius: '6px',
-                            padding: '0.35rem 0.65rem',
-                            fontSize: '0.75rem',
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.3rem',
-                            color: '#334155',
-                          }}
-                        >
-                          <Download size={13} />
-                          <span>PDF</span>
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <EmployeePayslipsTab isSelf={true} />
       </div>
+
+      <WorkLocationModal
+        isOpen={showLocationPicker}
+        action={pendingAction || 'checkin'}
+        selectedLocation={selectedLocation}
+        locationNote={locationNote}
+        onLocationNoteChange={setLocationNote}
+        onSelectLocation={setSelectedLocation}
+        onConfirm={handleLocationConfirm}
+        onClose={() => {
+          setShowLocationPicker(false);
+          setPendingAction(null);
+        }}
+        loading={actionLoading}
+      />
     </div>
   );
 }
@@ -580,6 +606,8 @@ export default function DashboardPage() {
   }
 
   // Filter States
+  const [dashView, setDashView] = useState('combined'); // 'combined' | 'hrms' | 'payroll'
+  const [hrmsRefreshKey, setHrmsRefreshKey] = useState(0);
   const [period, setPeriod] = useState('all');
   const [selectedDept, setSelectedDept] = useState('all');
   const [contractType, setContractType] = useState('all');
@@ -882,7 +910,10 @@ export default function DashboardPage() {
           {/* Refresh Button */}
           <button
             className="dash-header__refresh-btn"
-            onClick={fetchDashboardData}
+            onClick={() => {
+              fetchDashboardData();
+              setHrmsRefreshKey((k) => k + 1);
+            }}
             title="Refresh Dashboard Data"
             disabled={loading}
           >
@@ -891,6 +922,44 @@ export default function DashboardPage() {
           </button>
         </div>
       </header>
+
+      {/* Dashboard View Switcher */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1.15rem' }}>
+        {[
+          { key: 'combined', label: 'Executive Overview (HRMS + Payroll)' },
+          { key: 'hrms', label: 'HRMS Workforce & Alerts' },
+          { key: 'payroll', label: 'Payroll & Financials' },
+        ].map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => setDashView(tab.key)}
+            style={{
+              padding: '0.45rem 0.9rem',
+              borderRadius: '999px',
+              border: dashView === tab.key ? '1px solid #2563eb' : '1px solid #e2e8f0',
+              background: dashView === tab.key ? '#2563eb' : '#ffffff',
+              color: dashView === tab.key ? '#ffffff' : '#475569',
+              fontSize: '0.8rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {(dashView === 'combined' || dashView === 'hrms') && (
+        <HrmsOverviewSection
+          parentDepartment={selectedDept}
+          parentContractType={contractType}
+          refreshKey={hrmsRefreshKey}
+        />
+      )}
+
+      {(dashView === 'combined' || dashView === 'payroll') && (
+        <>
 
       {/* Error Banner */}
       {errorMsg && (
@@ -1544,6 +1613,8 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

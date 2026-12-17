@@ -1,5 +1,6 @@
 import * as service from './payslip.service.js';
 import { renderPayslipPdf } from './payslip-pdf.service.js';
+import { assertHrmsFeatureEnabled } from '../organizations/hrms-settings.service.js';
 
 function buildPdfFilename(payslip) {
   const code = payslip.employee_code || payslip.id;
@@ -30,7 +31,7 @@ export async function get(req, res, next) {
 
 export async function listMine(req, res, next) {
   try {
-    const payslips = await service.listMyPayslips(req.user.employee_id);
+    const payslips = await service.listMyPayslips(req.user.employee_id, req.query);
     res.json({ success: true, data: payslips });
   } catch (err) {
     next(err);
@@ -63,12 +64,17 @@ export async function pdf(req, res, next) {
 
 export async function myPdf(req, res, next) {
   try {
+    await assertHrmsFeatureEnabled(
+      req.user.organization_id,
+      'employeePayslipDownloadEnabled',
+      'Employee payslip downloads are disabled by your organisation.'
+    );
     const payslip = await service.getOwnedPayslip(req.params.id, req.user.employee_id);
     const buffer = await renderPayslipPdf(payslip);
     const filename = buildPdfFilename(payslip);
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Content-Length', buffer.length);
     res.end(buffer);
   } catch (err) {

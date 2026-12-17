@@ -16,6 +16,8 @@ router.get('/current', requireAuth, orgController.get);
 router.put('/current', requireAuth, requireRole(...ADMIN_ROLES), orgController.update);
 
 // Settings & Preferences
+router.get('/current/hrms-settings', requireAuth, orgController.getHrmsSettings);
+router.put('/current/hrms-settings', requireAuth, requireRole(...ADMIN_ROLES), orgController.updateHrmsSettings);
 router.get('/current/settings/:category', requireAuth, orgController.getSettings);
 router.post('/current/settings/:category', requireAuth, requireRole(...ADMIN_ROLES), orgController.saveSettings);
 

@@ -5,6 +5,66 @@ import { writeAudit } from '../../shared/audit.js';
 
 const prisma = new PrismaClient();
 
+export function calculateServiceDuration(hireDate, terminationDate = null, status = 'ACTIVE') {
+  if (!hireDate) {
+    return { years: 0, months: 0, total_months: 0, label: '—' };
+  }
+  const start = new Date(hireDate);
+  const end = status === 'TERMINATED' && terminationDate ? new Date(terminationDate) : new Date();
+  if (isNaN(start.getTime()) || isNaN(end.getTime()) || end < start) {
+    return { years: 0, months: 0, total_months: 0, label: '0 Months' };
+  }
+
+  let totalMonths =
+    (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth());
+  if (end.getDate() < start.getDate()) {
+    totalMonths -= 1;
+  }
+  totalMonths = Math.max(0, totalMonths);
+  const years = Math.floor(totalMonths / 12);
+  const months = totalMonths % 12;
+
+  let label = '';
+  if (years === 0 && months === 0) {
+    label = '< 1 Month';
+  } else if (years === 0) {
+    label = `${months} ${months === 1 ? 'Month' : 'Months'}`;
+  } else if (months === 0) {
+    label = `${years} ${years === 1 ? 'Year' : 'Years'}`;
+  } else {
+    label = `${years} ${years === 1 ? 'Year' : 'Years'} ${months} ${months === 1 ? 'Month' : 'Months'}`;
+  }
+
+  return { years, months, total_months: totalMonths, label };
+}
+
+// Walk upward along managerId links to prevent multi-hop circular hierarchies (A -> B -> C -> A).
+async function assertNoCircularHierarchy(employeeId, proposedManagerId) {
+  if (!employeeId || !proposedManagerId) return;
+  if (employeeId === proposedManagerId) {
+    throw new AppError(400, 'CIRCULAR_HIERARCHY', 'Employee cannot be their own manager');
+  }
+  const visited = new Set([employeeId]);
+  let cursor = proposedManagerId;
+  let hops = 0;
+  while (cursor && hops < 50) {
+    if (visited.has(cursor)) {
+      throw new AppError(
+        400,
+        'CIRCULAR_HIERARCHY',
+        'Circular reporting relationship detected: cannot assign a subordinate as manager'
+      );
+    }
+    visited.add(cursor);
+    const parent = await prisma.employee.findUnique({
+      where: { id: cursor },
+      select: { managerId: true },
+    });
+    cursor = parent?.managerId || null;
+    hops += 1;
+  }
+}
+
 // FK-reference validation for update paths (create validates via dedicated
 // checks; update previously wrote unvalidated FKs -> raw 500s).
 async function assertReferencesExist(data) {
@@ -19,8 +79,8 @@ async function assertReferencesExist(data) {
   if (data.manager_id) {
     const mgr = await prisma.employee.findUnique({ where: { id: data.manager_id } });
     if (!mgr) throw new AppError(404, 'NOT_FOUND', 'Manager employee not found');
-    if (data.self_id && data.manager_id === data.self_id) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'Employee cannot be their own manager');
+    if (data.self_id) {
+      await assertNoCircularHierarchy(data.self_id, data.manager_id);
     }
   }
   if (data.working_schedule_id) {
@@ -29,7 +89,9 @@ async function assertReferencesExist(data) {
   }
 }
 
-const formatEmployee = (emp) => ({
+const formatEmployee = (emp) => {
+  const serviceDuration = calculateServiceDuration(emp.hireDate, emp.terminationDate, emp.status);
+  return {
   id: emp.id,
   employee_code: emp.employeeCode,
   first_name: emp.firstName,
@@ -41,7 +103,14 @@ const formatEmployee = (emp) => ({
   address: emp.address,
   hire_date: emp.hireDate,
   termination_date: emp.terminationDate,
+  years_of_service: serviceDuration.label,
+  service_duration: serviceDuration,
   status: emp.status,
+  pan_number: emp.panNumber || null,
+  work_branch: emp.workBranch || null,
+  probation_end_date: emp.probationEndDate || null,
+  notice_period_start_date: emp.noticePeriodStartDate || null,
+  notice_period_end_date: emp.noticePeriodEndDate || null,
   department_id: emp.departmentId,
   department: emp.department
     ? {
@@ -82,7 +151,8 @@ const formatEmployee = (emp) => ({
   custom_values: emp.customValues || {},
   created_at: emp.createdAt,
   updated_at: emp.updatedAt,
-});
+  };
+};
 
 export async function listEmployees({
   department_id,
@@ -272,6 +342,11 @@ export async function createEmployee(data, actorId) {
       bankAccountName: data.bank_account_name || null,
       bankAccountNumber: data.bank_account_number || null,
       bankIfsc: data.bank_ifsc || null,
+      panNumber: data.pan_number || null,
+      workBranch: data.work_branch || null,
+      probationEndDate: data.probation_end_date ? new Date(data.probation_end_date) : null,
+      noticePeriodStartDate: data.notice_period_start_date ? new Date(data.notice_period_start_date) : null,
+      noticePeriodEndDate: data.notice_period_end_date ? new Date(data.notice_period_end_date) : null,
       organizationId: data.organization_id || undefined,
       customValues: data.custom_values || data.customValues || {},
     },
@@ -418,6 +493,17 @@ export async function updateEmployee(id, data, actorId) {
   if (data.bank_account_name !== undefined) updateData.bankAccountName = data.bank_account_name;
   if (data.bank_account_number !== undefined) updateData.bankAccountNumber = data.bank_account_number;
   if (data.bank_ifsc !== undefined) updateData.bankIfsc = data.bank_ifsc;
+  if (data.pan_number !== undefined) updateData.panNumber = data.pan_number;
+  if (data.work_branch !== undefined) updateData.workBranch = data.work_branch;
+  if (data.probation_end_date !== undefined) {
+    updateData.probationEndDate = data.probation_end_date ? new Date(data.probation_end_date) : null;
+  }
+  if (data.notice_period_start_date !== undefined) {
+    updateData.noticePeriodStartDate = data.notice_period_start_date ? new Date(data.notice_period_start_date) : null;
+  }
+  if (data.notice_period_end_date !== undefined) {
+    updateData.noticePeriodEndDate = data.notice_period_end_date ? new Date(data.notice_period_end_date) : null;
+  }
   if (data.custom_values !== undefined) updateData.customValues = data.custom_values;
   if (data.customValues !== undefined) updateData.customValues = data.customValues;
 
@@ -535,6 +621,60 @@ export async function listJobs() {
     id: j.id,
     name: j.name,
   }));
+}
+
+export async function getEmployeeHierarchy({ organization_id, include_terminated = false } = {}) {
+  const where = {};
+  if (organization_id) where.organizationId = organization_id;
+  if (!include_terminated) where.status = { not: 'TERMINATED' };
+
+  const employees = await prisma.employee.findMany({
+    where,
+    orderBy: [{ employeeCode: 'asc' }],
+    include: {
+      department: { select: { id: true, name: true, code: true } },
+      job: { select: { id: true, name: true } },
+    },
+  });
+
+  const nodeMap = new Map();
+  for (const emp of employees) {
+    const duration = calculateServiceDuration(emp.hireDate, emp.terminationDate, emp.status);
+    nodeMap.set(emp.id, {
+      id: emp.id,
+      employee_code: emp.employeeCode,
+      first_name: emp.firstName,
+      last_name: emp.lastName,
+      full_name: `${emp.firstName} ${emp.lastName}`.trim(),
+      designation: emp.job?.name || 'Staff Member',
+      department: emp.department?.name || 'General',
+      department_id: emp.departmentId,
+      manager_id: emp.managerId,
+      status: emp.status,
+      hire_date: emp.hireDate,
+      years_of_service: duration.label,
+      service_duration: duration,
+      children: [],
+    });
+  }
+
+  const roots = [];
+  for (const node of nodeMap.values()) {
+    if (node.manager_id && nodeMap.has(node.manager_id) && node.manager_id !== node.id) {
+      nodeMap.get(node.manager_id).children.push(node);
+    } else {
+      roots.push(node);
+    }
+  }
+
+  return {
+    total: employees.length,
+    roots,
+    nodes: Array.from(nodeMap.values()).map(({ children, ...rest }) => ({
+      ...rest,
+      direct_reports_count: children.length,
+    })),
+  };
 }
 
 export async function deleteEmployee(id, actorId) {

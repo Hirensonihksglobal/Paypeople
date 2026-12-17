@@ -14,6 +14,10 @@ import {
   Users,
   Timer,
   User,
+  BarChart3,
+  Bot,
+  History,
+  MapPin,
 } from 'lucide-react';
 import { api } from '../../../lib/api.js';
 import Skeleton from '../../../components/ui/Skeleton.jsx';
@@ -24,6 +28,7 @@ import { useToast } from '../../../components/ui/ToastContext.jsx';
 import { useModules } from '../../../hooks/useModules.js';
 import { useSelector } from 'react-redux';
 import AttendanceMatrixView from '../components/AttendanceMatrixView.jsx';
+import WorkLocationModal, { WorkLocationBadge, WORK_LOCATION_OPTIONS } from '../components/WorkLocationModal.jsx';
 import './AttendancePage.scss';
 
 // Date formatter: '2026-09-04' -> '04 Sept 2026'
@@ -89,10 +94,15 @@ export default function AttendancePage() {
   const toast = useToast();
   const userRole = useSelector((s) => s.auth.user?.role);
   const isEmployeeRole = userRole === 'EMPLOYEE';
-  const { isSubmoduleEnabled } = useModules();
+  const { isSubmoduleEnabled, isHrmsEnabled } = useModules();
   const isOvertimeEnabled = isSubmoduleEnabled('attendance', 'overtime');
   const isCorrectionEnabled = isSubmoduleEnabled('attendance', 'attendanceCorrections');
-  const canCorrect = (userRole === 'ADMIN' || userRole === 'HR_MANAGER') && isCorrectionEnabled;
+  const canCorrect =
+    ['SYSTEM_ADMIN', 'ORG_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_PAYROLL_MANAGER', 'MANAGER'].includes(userRole) &&
+    isCorrectionEnabled;
+  const canRunAutoAttendance =
+    ['SYSTEM_ADMIN', 'ORG_ADMIN', 'ADMIN', 'HR_MANAGER'].includes(userRole) &&
+    isHrmsEnabled('automaticAttendanceEnabled');
 
   const [pageView, setPageView] = useState(isEmployeeRole ? 'logs' : 'matrix');
   const [attendance, setAttendance] = useState([]);
@@ -104,8 +114,27 @@ export default function AttendancePage() {
   const [todayRecord, setTodayRecord] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
 
+  // Work Location Picker state
+  const [showLocationPicker, setShowLocationPicker] = useState(false);
+  const [pendingAction, setPendingAction] = useState(null); // 'checkin' | 'checkout'
+  const [selectedLocation, setSelectedLocation] = useState('OFFICE');
+  const [locationNote, setLocationNote] = useState('');
+
+  // Attendance Reports state
+  const [reportPeriod, setReportPeriod] = useState('daily');
+  const [reportLocation, setReportLocation] = useState('ALL');
+  const [reportData, setReportData] = useState(null);
+  const [reportLoading, setReportLoading] = useState(false);
+
+  // Automatic Attendance state
+  const [autoRunning, setAutoRunning] = useState(false);
+  const [showAutoLogs, setShowAutoLogs] = useState(false);
+  const [autoLogs, setAutoLogs] = useState([]);
+  const [autoLogsLoading, setAutoLogsLoading] = useState(false);
+
   // Filters
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [workLocationFilter, setWorkLocationFilter] = useState('ALL');
   const [employeeFilter, setEmployeeFilter] = useState('ALL');
   const [dateFilter, setDateFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -122,7 +151,7 @@ export default function AttendancePage() {
   // Server-side pagination
   const pagination = usePagination(totalCount, {
     initialPageSize: 10,
-    resetDeps: [debouncedSearch, statusFilter, employeeFilter, dateFilter],
+    resetDeps: [debouncedSearch, statusFilter, workLocationFilter, employeeFilter, dateFilter],
   });
 
   // Add / Edit Modal state
@@ -140,6 +169,9 @@ export default function AttendancePage() {
     checkOutTime: '17:00',
     status: 'PRESENT',
     note: '',
+    workLocation: 'OFFICE',
+    workLocationNote: '',
+    overtimeApproved: true,
   });
 
   // Fetch today's record for employee self-service
@@ -179,6 +211,7 @@ export default function AttendancePage() {
           params.end_date = activeDate;
         }
         if (statusFilter !== 'ALL') params.status = statusFilter;
+        if (workLocationFilter !== 'ALL') params.work_location = workLocationFilter;
         if (!isEmployeeRole && employeeFilter !== 'ALL') params.employee_id = employeeFilter;
         if (!isEmployeeRole && debouncedSearch.trim()) params.search = debouncedSearch.trim();
 
@@ -197,36 +230,100 @@ export default function AttendancePage() {
         setLoading(false);
       }
     },
-    [isEmployeeRole, dateFilter, statusFilter, employeeFilter, debouncedSearch, pagination.currentPage, pagination.pageSize]
+    [isEmployeeRole, dateFilter, statusFilter, workLocationFilter, employeeFilter, debouncedSearch, pagination.currentPage, pagination.pageSize]
   );
+
+  // Fetch attendance location & period report (daily / weekly / monthly)
+  const fetchAttendanceReport = useCallback(async () => {
+    if (isEmployeeRole) return;
+    setReportLoading(true);
+    try {
+      const params = { period_type: reportPeriod };
+      if (reportLocation !== 'ALL') params.work_location = reportLocation;
+      const res = await api.get('/attendance/reports', { params });
+      setReportData(res.data?.data || null);
+    } catch {
+      toast.error('Failed to load attendance report');
+    } finally {
+      setReportLoading(false);
+    }
+  }, [isEmployeeRole, reportPeriod, reportLocation]);
+
+  useEffect(() => {
+    if (pageView === 'reports') {
+      fetchAttendanceReport();
+    }
+  }, [pageView, fetchAttendanceReport]);
+
+  const handleRunAutoAttendance = async () => {
+    setAutoRunning(true);
+    try {
+      const targetDate = dateFilter || new Date().toISOString().slice(0, 10);
+      const res = await api.post('/attendance/auto-run', { date: targetDate });
+      const log = res.data?.data;
+      toast.success(
+        `Auto-attendance (${targetDate}): ${log?.marked_count ?? 0} marked, ${log?.skipped_count ?? 0} skipped.`
+      );
+      await fetchAttendance();
+    } catch (err) {
+      toast.error(err.response?.data?.error?.message || 'Automatic attendance run failed');
+    } finally {
+      setAutoRunning(false);
+    }
+  };
+
+  const handleOpenAutoLogs = async () => {
+    setShowAutoLogs(true);
+    setAutoLogsLoading(true);
+    try {
+      const res = await api.get('/attendance/auto-logs', { params: { limit: 20 } });
+      setAutoLogs(res.data?.data || []);
+    } catch {
+      toast.error('Failed to load automation logs');
+    } finally {
+      setAutoLogsLoading(false);
+    }
+  };
 
   // Self check-in action
   const handleSelfCheckIn = async () => {
-    setActionLoading(true);
-    try {
-      await api.post('/attendance/check-in', {});
-      toast.success('Successfully checked in!');
-      await fetchTodayRecord();
-      await fetchAttendance();
-    } catch (err) {
-      toast.error(err.response?.data?.error?.message || err.response?.data?.message || 'Check-in failed');
-    } finally {
-      setActionLoading(false);
-    }
+    setPendingAction('checkin');
+    setSelectedLocation('OFFICE');
+    setLocationNote('');
+    setShowLocationPicker(true);
   };
 
   // Self check-out action
   const handleSelfCheckOut = async () => {
+    setPendingAction('checkout');
+    setSelectedLocation(todayRecord?.work_location || 'OFFICE');
+    setLocationNote(todayRecord?.work_location_note || '');
+    setShowLocationPicker(true);
+  };
+
+  // Confirm location and perform check-in/out
+  const handleLocationConfirm = async () => {
+    setShowLocationPicker(false);
     setActionLoading(true);
     try {
-      await api.post('/attendance/check-out', {});
-      toast.success('Successfully checked out!');
+      const body = {
+        work_location: selectedLocation,
+        ...(locationNote.trim() ? { work_location_note: locationNote.trim() } : {}),
+      };
+      if (pendingAction === 'checkin') {
+        await api.post('/attendance/check-in', body);
+        toast.success('Successfully checked in!');
+      } else {
+        await api.post('/attendance/check-out', body);
+        toast.success('Successfully checked out!');
+      }
       await fetchTodayRecord();
       await fetchAttendance();
     } catch (err) {
-      toast.error(err.response?.data?.error?.message || err.response?.data?.message || 'Check-out failed');
+      toast.error(err.response?.data?.error?.message || err.response?.data?.message || (pendingAction === 'checkin' ? 'Check-in failed' : 'Check-out failed'));
     } finally {
       setActionLoading(false);
+      setPendingAction(null);
     }
   };
 
@@ -331,6 +428,9 @@ export default function AttendancePage() {
       checkOutTime: '17:00',
       status: 'PRESENT',
       note: '',
+      workLocation: 'OFFICE',
+      workLocationNote: '',
+      overtimeApproved: true,
     });
     setIsModalOpen(true);
   }
@@ -351,6 +451,9 @@ export default function AttendancePage() {
       checkOutTime: outTime !== '—' ? outTime : '',
       status: record.status || 'PRESENT',
       note: record.note || '',
+      workLocation: record.work_location || 'OFFICE',
+      workLocationNote: record.work_location_note || '',
+      overtimeApproved: record.overtime_approved !== false,
     });
     setIsModalOpen(true);
   }
@@ -390,6 +493,9 @@ export default function AttendancePage() {
           check_out: checkOutISO,
           status: formData.status,
           note: formData.note || undefined,
+          work_location: formData.workLocation || 'OFFICE',
+          work_location_note: formData.workLocationNote || undefined,
+          overtime_approved: formData.overtimeApproved,
         };
 
         const res = await api.post('/attendance', payload);
@@ -406,7 +512,11 @@ export default function AttendancePage() {
         const payload = {
           check_in: checkInISO,
           check_out: checkOutISO,
+          status: formData.status,
           note: formData.note || undefined,
+          work_location: formData.workLocation || undefined,
+          work_location_note: formData.workLocationNote || undefined,
+          overtime_approved: formData.overtimeApproved,
         };
 
         const res = await api.patch(`/attendance/${selectedRecordId}`, payload);
@@ -482,6 +592,7 @@ export default function AttendancePage() {
                   <span className="att-header__status-pill att-header__status-pill--active">
                     <Clock size={14} />
                     In: {formatTimeDisplay(todayRecord.check_in)}
+                    <WorkLocationBadge location={todayRecord.work_location} compact />
                   </span>
                   <button
                     className="att-header__checkin-btn att-header__checkin-btn--out"
@@ -498,8 +609,35 @@ export default function AttendancePage() {
                   <span>
                     Today: {formatTimeDisplay(todayRecord.check_in)} – {formatTimeDisplay(todayRecord.check_out)} ({formatWorkedDisplay(todayRecord.worked_hours)})
                   </span>
+                  <WorkLocationBadge location={todayRecord.work_location} compact />
                 </span>
               )}
+            </div>
+          )}
+
+          {canRunAutoAttendance && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <button
+                type="button"
+                className="att-controls__clear-date"
+                onClick={handleRunAutoAttendance}
+                disabled={autoRunning}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                title="Generate automatic attendance for today/selected date"
+              >
+                <Bot size={15} />
+                <span>{autoRunning ? 'Running...' : 'Run Auto Attendance'}</span>
+              </button>
+              <button
+                type="button"
+                className="att-controls__clear-date"
+                onClick={handleOpenAutoLogs}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                title="View automatic attendance execution logs"
+              >
+                <History size={15} />
+                <span>Auto Logs</span>
+              </button>
             </div>
           )}
 
@@ -512,7 +650,7 @@ export default function AttendancePage() {
         </div>
       </header>
 
-      {/* ── View Switcher: Monthly Register Matrix vs Daily Punch Logs ── */}
+      {/* ── View Switcher: Matrix vs Daily Punch Logs vs Location Reports ── */}
       <div className="att-nav-tabs">
         <button
           type="button"
@@ -530,10 +668,148 @@ export default function AttendancePage() {
           <Clock size={16} />
           <span>Daily Punch Logs</span>
         </button>
+        {!isEmployeeRole && (
+          <button
+            type="button"
+            className={`att-nav-tab ${pageView === 'reports' ? 'att-nav-tab--active' : ''}`}
+            onClick={() => setPageView('reports')}
+          >
+            <BarChart3 size={16} />
+            <span>Work Location Reports</span>
+          </button>
+        )}
       </div>
 
       {pageView === 'matrix' ? (
         <AttendanceMatrixView onSwitchToLogs={() => setPageView('logs')} />
+      ) : pageView === 'reports' && !isEmployeeRole ? (
+        <div className="att-reports-panel" style={{ display: 'grid', gap: '1.25rem' }}>
+          <div className="att-controls">
+            <div className="att-controls__left">
+              <div className="att-controls__select-wrap">
+                <select
+                  value={reportPeriod}
+                  onChange={(e) => setReportPeriod(e.target.value)}
+                  aria-label="Report period"
+                >
+                  <option value="daily">Daily Report (Today)</option>
+                  <option value="weekly">Weekly Report (Last 7 Days)</option>
+                  <option value="monthly">Monthly Report (Current Month)</option>
+                </select>
+                <ChevronDown size={14} className="att-controls__select-icon" />
+              </div>
+
+              <div className="att-controls__select-wrap">
+                <select
+                  value={reportLocation}
+                  onChange={(e) => setReportLocation(e.target.value)}
+                  aria-label="Report work location filter"
+                >
+                  <option value="ALL">All Work Locations</option>
+                  {WORK_LOCATION_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+                <ChevronDown size={14} className="att-controls__select-icon" />
+              </div>
+            </div>
+            <div className="att-controls__right">
+              {reportData && (
+                <span className="att-controls__count-badge">
+                  {reportData.start_date} → {reportData.end_date}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {reportLoading ? (
+            <div className="att-table-card" style={{ padding: '24px' }}>
+              <Skeleton variant="row" count={5} />
+            </div>
+          ) : !reportData ? (
+            <div className="att-table-card" style={{ padding: '32px' }}>
+              <EmptyState icon={BarChart3} title="No report data available" hint="Try selecting a different period or work location." />
+            </div>
+          ) : (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.85rem' }}>
+                <div className="att-table-card" style={{ padding: '1rem' }}>
+                  <div style={{ fontSize: '0.78rem', color: '#64748b' }}>Total Entries</div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#0f172a', marginTop: '0.25rem' }}>{reportData.totals?.records ?? 0}</div>
+                </div>
+                <div className="att-table-card" style={{ padding: '1rem' }}>
+                  <div style={{ fontSize: '0.78rem', color: '#1d4ed8' }}>Work From Office</div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#1d4ed8', marginTop: '0.25rem' }}>{reportData.totals?.location_breakdown?.OFFICE ?? 0}</div>
+                </div>
+                <div className="att-table-card" style={{ padding: '1rem' }}>
+                  <div style={{ fontSize: '0.78rem', color: '#047857' }}>Work From Home</div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#047857', marginTop: '0.25rem' }}>{reportData.totals?.location_breakdown?.HOME ?? 0}</div>
+                </div>
+                <div className="att-table-card" style={{ padding: '1rem' }}>
+                  <div style={{ fontSize: '0.78rem', color: '#c2410c' }}>Client Site</div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#c2410c', marginTop: '0.25rem' }}>{reportData.totals?.location_breakdown?.CLIENT ?? 0}</div>
+                </div>
+                <div className="att-table-card" style={{ padding: '1rem' }}>
+                  <div style={{ fontSize: '0.78rem', color: '#6d28d9' }}>Other / Remote</div>
+                  <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#6d28d9', marginTop: '0.25rem' }}>
+                    {(reportData.totals?.location_breakdown?.OTHER ?? 0) + (reportData.totals?.location_breakdown?.REMOTE ?? 0)}
+                  </div>
+                </div>
+                <div className="att-table-card" style={{ padding: '1rem' }}>
+                  <div style={{ fontSize: '0.78rem', color: '#64748b' }}>Worked / Overtime Hrs</div>
+                  <div style={{ fontSize: '1.2rem', fontWeight: 700, color: '#0f172a', marginTop: '0.25rem' }}>
+                    {reportData.totals?.worked_hours ?? 0}h / +{reportData.totals?.overtime_hours ?? 0}h
+                  </div>
+                </div>
+              </div>
+
+              <div className="att-table-card">
+                <div style={{ padding: '1rem 1.25rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <h3 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 600 }}>Daily Location Breakdown</h3>
+                  <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                    Sources — Self: {reportData.totals?.source_breakdown?.SELF ?? 0} · HR: {reportData.totals?.source_breakdown?.HR ?? 0} · Auto: {reportData.totals?.source_breakdown?.AUTO ?? 0}
+                  </span>
+                </div>
+                <div className="att-table-card__table-wrapper">
+                  {(reportData.timeline || []).length === 0 ? (
+                    <div style={{ padding: '32px' }}>
+                      <EmptyState icon={MapPin} title="No records in this period" hint="No attendance entries matched the selected date range and work location." />
+                    </div>
+                  ) : (
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Date</th>
+                          <th>Total</th>
+                          <th>WFO</th>
+                          <th>WFH</th>
+                          <th>Client Site</th>
+                          <th>Other</th>
+                          <th>Worked Hours</th>
+                          <th>Overtime Hours</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {reportData.timeline.map((row) => (
+                          <tr key={row.date}>
+                            <td className="att-cell--date">{formatDateDisplay(row.date)}</td>
+                            <td><strong>{row.total}</strong></td>
+                            <td>{row.OFFICE}</td>
+                            <td>{row.HOME}</td>
+                            <td>{row.CLIENT}</td>
+                            <td>{row.OTHER}</td>
+                            <td>{row.worked_hours}h</td>
+                            <td>{row.overtime_hours > 0 ? `+${row.overtime_hours}h` : '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
       ) : (
         <>
           {/* ── Employee Today Action Banner ── */}
@@ -562,8 +838,9 @@ export default function AttendancePage() {
         <div className="att-hero-card" style={{ background: 'linear-gradient(135deg, #1e293b 0%, #334155 100%)' }}>
           <div className="att-hero-card__left">
             <span className="att-hero-card__tag" style={{ color: '#86efac' }}>Currently Checked In</span>
-            <h2 className="att-hero-card__title">
-              Working since {formatTimeDisplay(todayRecord.check_in)} IST
+            <h2 className="att-hero-card__title" style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+              <span>Working since {formatTimeDisplay(todayRecord.check_in)} IST</span>
+              <WorkLocationBadge location={todayRecord.work_location} compact />
             </h2>
             <p className="att-hero-card__desc">
               Remember to mark check-out when your shift ends to finalize your worked hours.
@@ -597,6 +874,21 @@ export default function AttendancePage() {
               <option value="LATE">Late</option>
               <option value="MISSING_CHECKOUT">Missing checkout</option>
               <option value="MANUAL_EDIT">Manual edit</option>
+            </select>
+            <ChevronDown size={14} className="att-controls__select-icon" />
+          </div>
+
+          {/* Work Location Filter */}
+          <div className="att-controls__select-wrap">
+            <select
+              value={workLocationFilter}
+              onChange={(e) => setWorkLocationFilter(e.target.value)}
+              aria-label="Filter by work location"
+            >
+              <option value="ALL">All Locations</option>
+              {WORK_LOCATION_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.shortLabel}</option>
+              ))}
             </select>
             <ChevronDown size={14} className="att-controls__select-icon" />
           </div>
@@ -674,13 +966,14 @@ export default function AttendancePage() {
               <EmptyState
                 icon={Clock}
                 title="No attendance records found"
-                hint={searchQuery || dateFilter || statusFilter !== 'ALL' || (!isEmployeeRole && employeeFilter !== 'ALL') ? "Try adjusting your filters or date selection." : "Record check-ins or manual attendance to start tracking."}
-                actionLabel={searchQuery || dateFilter || statusFilter !== 'ALL' || (!isEmployeeRole && employeeFilter !== 'ALL') ? "Clear Filters" : (canCorrect ? "Record Attendance" : undefined)}
+                hint={searchQuery || dateFilter || statusFilter !== 'ALL' || workLocationFilter !== 'ALL' || (!isEmployeeRole && employeeFilter !== 'ALL') ? "Try adjusting your filters or date selection." : "Record check-ins or manual attendance to start tracking."}
+                actionLabel={searchQuery || dateFilter || statusFilter !== 'ALL' || workLocationFilter !== 'ALL' || (!isEmployeeRole && employeeFilter !== 'ALL') ? "Clear Filters" : (canCorrect ? "Record Attendance" : undefined)}
                 onAction={() => {
-                  if (searchQuery || dateFilter || statusFilter !== 'ALL' || (!isEmployeeRole && employeeFilter !== 'ALL')) {
+                  if (searchQuery || dateFilter || statusFilter !== 'ALL' || workLocationFilter !== 'ALL' || (!isEmployeeRole && employeeFilter !== 'ALL')) {
                     setSearchQuery('');
                     setDateFilter('');
                     setStatusFilter('ALL');
+                    setWorkLocationFilter('ALL');
                     setEmployeeFilter('ALL');
                   } else if (canCorrect) {
                     handleOpenCreate();
@@ -698,6 +991,7 @@ export default function AttendancePage() {
                   <th>Check Out</th>
                   <th>Worked</th>
                   {isOvertimeEnabled && <th>Overtime</th>}
+                  <th>Location</th>
                   <th>Status</th>
                   {canCorrect && <th style={{ textAlign: 'right', paddingRight: '1.5rem' }}>Actions</th>}
                 </tr>
@@ -754,8 +1048,32 @@ export default function AttendancePage() {
                       </td>
                       )}
 
+                      {/* Work Location */}
+                      <td>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                          <WorkLocationBadge location={rec.work_location} />
+                          {rec.work_location_note && (
+                            <span style={{ fontSize: '0.72rem', color: '#64748b' }}>{rec.work_location_note}</span>
+                          )}
+                        </div>
+                      </td>
+
                       {/* Status Pill */}
-                      <td>{renderStatusBadge(rec.status)}</td>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                          {renderStatusBadge(rec.status)}
+                          {rec.source === 'AUTO' && (
+                            <span style={{ fontSize: '0.68rem', padding: '0.1rem 0.4rem', borderRadius: '999px', background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', fontWeight: 600 }}>
+                              AUTO
+                            </span>
+                          )}
+                          {rec.is_manual_override && (
+                            <span style={{ fontSize: '0.68rem', padding: '0.1rem 0.4rem', borderRadius: '999px', background: '#fef3c7', color: '#92400e', border: '1px solid #fde68a', fontWeight: 600 }}>
+                              Manual
+                            </span>
+                          )}
+                        </div>
+                      </td>
 
                       {/* Actions - HR / Admin only */}
                       {canCorrect && (
@@ -885,18 +1203,57 @@ export default function AttendancePage() {
                   </div>
                 </div>
 
-                {/* Status Selection */}
-                <div className="att-modal__field">
-                  <label>Status Classification</label>
-                  <select
-                    value={formData.status}
-                    onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                  >
-                    <option value="PRESENT">Present (Standard)</option>
-                    <option value="LATE">Late Arrival</option>
-                    <option value="MISSING_CHECKOUT">Missing Checkout</option>
-                    <option value="MANUAL_EDIT">Manual Correction</option>
-                  </select>
+                {/* Status & Work Location Row */}
+                <div className="att-modal__field-row">
+                  <div className="att-modal__field">
+                    <label>Status Classification</label>
+                    <select
+                      value={formData.status}
+                      onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+                    >
+                      <option value="PRESENT">Present (Standard)</option>
+                      <option value="LATE">Late Arrival</option>
+                      <option value="MISSING_CHECKOUT">Missing Checkout</option>
+                      <option value="MANUAL_EDIT">Manual Correction</option>
+                    </select>
+                  </div>
+
+                  <div className="att-modal__field">
+                    <label>Work Location</label>
+                    <select
+                      value={formData.workLocation}
+                      onChange={(e) => setFormData({ ...formData, workLocation: e.target.value })}
+                    >
+                      {WORK_LOCATION_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Work Location Note & Overtime Approval */}
+                <div className="att-modal__field-row">
+                  <div className="att-modal__field">
+                    <label>Work Location Note (Optional)</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Client HQ / Home office"
+                      value={formData.workLocationNote}
+                      onChange={(e) => setFormData({ ...formData, workLocationNote: e.target.value })}
+                    />
+                  </div>
+                  <div className="att-modal__field" style={{ justifyContent: 'flex-end', paddingBottom: '0.45rem' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', marginBottom: 0 }}>
+                      <input
+                        type="checkbox"
+                        checked={formData.overtimeApproved}
+                        onChange={(e) => setFormData({ ...formData, overtimeApproved: e.target.checked })}
+                      />
+                      <span>Approve Overtime Hours for Payroll</span>
+                    </label>
+                  </div>
                 </div>
 
                 {/* Reason / Note */}
@@ -931,6 +1288,78 @@ export default function AttendancePage() {
           </div>
         </div>
       )}
+
+      {/* ── Auto Attendance Logs Modal ── */}
+      {showAutoLogs && (
+        <div className="att-modal-backdrop" onClick={() => setShowAutoLogs(false)}>
+          <div className="att-modal" style={{ maxWidth: '680px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="att-modal__header">
+              <h2 className="att-modal__title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Bot size={18} />
+                <span>Automatic Attendance Logs</span>
+              </h2>
+              <button type="button" className="att-modal__close-btn" onClick={() => setShowAutoLogs(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="att-modal__body">
+              {autoLogsLoading ? (
+                <Skeleton variant="row" count={4} />
+              ) : autoLogs.length === 0 ? (
+                <EmptyState icon={History} title="No automation runs yet" hint="Automatic attendance runs daily or manually from the Attendance header." />
+              ) : (
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', fontSize: '0.84rem', borderCollapse: 'collapse' }}>
+                    <thead>
+                      <tr style={{ borderBottom: '1px solid #e2e8f0', textAlign: 'left', color: '#64748b' }}>
+                        <th style={{ padding: '0.5rem' }}>Date</th>
+                        <th style={{ padding: '0.5rem' }}>Trigger</th>
+                        <th style={{ padding: '0.5rem' }}>Status</th>
+                        <th style={{ padding: '0.5rem' }}>Marked</th>
+                        <th style={{ padding: '0.5rem' }}>Skipped</th>
+                        <th style={{ padding: '0.5rem' }}>Note</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {autoLogs.map((log) => (
+                        <tr key={log.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                          <td style={{ padding: '0.5rem', fontWeight: 600 }}>{log.target_date || formatDateDisplay(log.created_at)}</td>
+                          <td style={{ padding: '0.5rem' }}>{log.trigger_type}</td>
+                          <td style={{ padding: '0.5rem' }}>{log.status}</td>
+                          <td style={{ padding: '0.5rem', color: '#15803d', fontWeight: 600 }}>{log.marked_count}</td>
+                          <td style={{ padding: '0.5rem' }}>{log.skipped_count}</td>
+                          <td style={{ padding: '0.5rem', color: '#64748b' }}>{log.summary_note || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+            <div className="att-modal__footer">
+              <button type="button" className="att-modal__cancel-btn" onClick={() => setShowAutoLogs(false)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── 5. Work Location Picker Modal ── */}
+      <WorkLocationModal
+        isOpen={showLocationPicker}
+        action={pendingAction || 'checkin'}
+        selectedLocation={selectedLocation}
+        locationNote={locationNote}
+        onLocationNoteChange={setLocationNote}
+        onSelectLocation={setSelectedLocation}
+        onConfirm={handleLocationConfirm}
+        onClose={() => {
+          setShowLocationPicker(false);
+          setPendingAction(null);
+        }}
+        loading={actionLoading}
+      />
     </div>
   );
 }

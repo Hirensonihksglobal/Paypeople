@@ -2,6 +2,8 @@ import { AppError } from '../../shared/errors.js';
 import { prisma } from '../../shared/prisma.js';
 import { computeBatch } from '../../engine/index.js';
 import { getOrgModules } from '../../middleware/module-guard.js';
+import { getOrgHrmsSettings } from '../organizations/hrms-settings.service.js';
+import { applyOvertimePayToResult } from './overtime-calculator.js';
 
 // Factory for a run-level warning row (payslip_id null until linked to a payslip).
 const runWarning = (payrunId, code, severity, message) => ({
@@ -57,14 +59,24 @@ async function aggregatePeriodInputs(tx, contract, periodStart, periodEnd, optio
   const periodDays = Math.max(1, Math.round((pEnd.getTime() - pStart.getTime()) / (1000 * 60 * 60 * 24)) + 1);
 
   if (isAttendanceEnabled && payrollSettings.attendanceSalary !== false) {
-    const attendance = await tx.attendance.aggregate({
+    const attendanceRows = await tx.attendance.findMany({
       where: { employeeId: contract.employeeId, attendanceDate: { gte: periodStart, lte: periodEnd } },
-      _count: { _all: true },
-      _sum: { workedHours: true, overtimeHours: true },
+      select: {
+        workedHours: true,
+        overtimeHours: true,
+        approvedOvertimeHours: true,
+        overtimeApproved: true,
+      },
     });
-    attendanceCount = attendance._count._all;
-    workedHours = Number(attendance._sum.workedHours ?? 0);
-    overtimeHours = Number(attendance._sum.overtimeHours ?? 0);
+    attendanceCount = attendanceRows.length;
+    for (const row of attendanceRows) {
+      workedHours += Number(row.workedHours ?? 0);
+      if (row.overtimeApproved !== false) {
+        overtimeHours += Number(row.approvedOvertimeHours ?? row.overtimeHours ?? 0);
+      }
+    }
+    workedHours = Number(workedHours.toFixed(2));
+    overtimeHours = Number(overtimeHours.toFixed(2));
   } else {
     // When Attendance is disabled or bypassed, default to full worked days for the payrun cycle
     attendanceCount = Math.min(30, periodDays);
@@ -147,8 +159,9 @@ function buildPayslip(payrun, plan, result, ruleByCode) {
           category: line.category,
           sequence: line.sequence,
           amount: line.amount,
-          rate: rule?.percentage == null ? null : Number(rule.percentage),
-          computationType: rule?.computationType ?? 'FIXED',
+          rate: line.rate ?? (rule?.percentage == null ? null : Number(rule.percentage)),
+          baseAmount: line.base_amount ?? null,
+          computationType: line.computation_type ?? rule?.computationType ?? 'FIXED',
         };
       }),
     },
@@ -194,11 +207,16 @@ export async function computePayrun(payrunId, actorId) {
     const ruleByCode = new Map(rules.map((rule) => [rule.code, rule]));
 
     // Resolve tenant module configuration and payroll preferences
-    const orgId = payrun.organizationId;
+    const orgId =
+      payrun.organizationId ||
+      selections[0]?.employee?.organizationId ||
+      payrun.structure?.organizationId ||
+      null;
     let isAttendanceEnabled = true;
     let isTimeOffEnabled = true;
     let isAdvancesEnabled = true;
     let payrollSettings = {};
+    const hrmsSettings = await getOrgHrmsSettings(orgId);
 
     if (orgId) {
       const orgModules = await getOrgModules(orgId);
@@ -291,7 +309,7 @@ export async function computePayrun(payrunId, actorId) {
     let totalNet = 0;
 
     for (const plan of plans) {
-      const result = resultByRef.get(plan.employee.id);
+      let result = resultByRef.get(plan.employee.id);
       const employeeName = `${plan.employee.firstName} ${plan.employee.lastName}`;
 
       if (!result.ok) {
@@ -304,6 +322,14 @@ export async function computePayrun(payrunId, actorId) {
         ));
         continue;
       }
+
+      // Apply organization-configured overtime pay (no-op if disabled or duplicate)
+      result = applyOvertimePayToResult({
+        result,
+        rules: rules.map(toEngineRule),
+        inputs: plan.inputs,
+        hrmsSettings,
+      });
 
       // Check for approved advance installment deduction
       if (isAdvancesEnabled && payrollSettings.advanceDeduction !== false) {
@@ -418,7 +444,7 @@ export async function computePayrun(payrunId, actorId) {
       payslips: payslipResults,
       warnings: warnings.map((w) => ({ payslip_id: w.payslipId, code: w.code, severity: w.severity, message: w.message })),
     };
-  });
+  }, { maxWait: 10000, timeout: 60000 });
 }
 
 // Wizard step 2: ACTIVE employees with simple eligibility flags.

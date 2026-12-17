@@ -27,6 +27,10 @@ import notificationsRoutes from './modules/notifications/notifications.routes.js
 import celebrationsRoutes from './modules/celebrations/celebrations.routes.js';
 import reimbursementsRoutes from './modules/reimbursements/reimbursements.routes.js';
 import advancesRoutes from './modules/advances/advances.routes.js';
+import documentsRoutes from './modules/documents/documents.routes.js';
+import referencesRoutes from './modules/references/references.routes.js';
+import performanceRoutes from './modules/performance/performance.routes.js';
+import policiesRoutes from './modules/policies/policies.routes.js';
 
 import swaggerUi from 'swagger-ui-express';
 import { swaggerDocument } from './docs/swagger.js';
@@ -133,6 +137,10 @@ app.use('/api/v1/notifications', notificationsRoutes);
 app.use('/api/v1/celebrations', requireAuth, celebrationsRoutes);
 app.use('/api/v1/reimbursements', requireAuth, reimbursementsRoutes);
 app.use('/api/v1/advances', requireAuth, advancesRoutes);
+app.use('/api/v1/documents', documentsRoutes);
+app.use('/api/v1/references', referencesRoutes);
+app.use('/api/v1/performance', performanceRoutes);
+app.use('/api/v1/policies', policiesRoutes);
 
 
 // Swagger API Documentation - open in development, ADMIN-only in production (A-12).

@@ -31,6 +31,7 @@ function AuthBootstrap({ children }) {
             setCredentials({
               user: data.data.user,
               employee: data.data.employee,
+              organization: data.data.organization || null,
             })
           );
         } else {

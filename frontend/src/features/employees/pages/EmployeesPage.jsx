@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
-import { Users, Plus, AlertCircle, X, Search, RefreshCw, Trash2 } from 'lucide-react';
+import { Users, Plus, AlertCircle, X, Search, RefreshCw, Trash2, GitBranch } from 'lucide-react';
 import { api } from '../../../lib/api.js';
 import Skeleton from '../../../components/ui/Skeleton.jsx';
 import EmptyState from '../../../components/ui/EmptyState.jsx';
@@ -9,6 +9,7 @@ import Pagination from '../../../components/ui/Pagination.jsx';
 import { usePagination } from '../../../hooks/usePagination.js';
 import { useToast } from '../../../components/ui/ToastContext.jsx';
 import { useModules } from '../../../hooks/useModules.js';
+import EmployeeHierarchyTree from '../components/EmployeeHierarchyTree.jsx';
 import './EmployeesPage.scss';
 
 // Helper for user avatar initials
@@ -160,6 +161,7 @@ export default function EmployeesPage() {
         hireDate: emp.hire_date
           ? new Date(emp.hire_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
           : '—',
+        yearsOfService: emp.years_of_service || '—',
         contractType: emp.contracts?.[0]?.contract_type?.replace('_', ' ') || 'Full-time',
       }));
       setEmployees(mapped);
@@ -400,6 +402,16 @@ export default function EmployeesPage() {
               </svg>
               <span>List</span>
             </button>
+
+            <button
+              className={`emp-header__switch-btn ${viewMode === 'tree' ? 'emp-header__switch-btn--active' : ''}`}
+              onClick={() => setViewMode('tree')}
+              aria-pressed={viewMode === 'tree'}
+              title="Organisation Tree View"
+            >
+              <GitBranch size={15} />
+              <span>Tree</span>
+            </button>
           </div>
 
           {/* New Employee Action Button */}
@@ -458,8 +470,10 @@ export default function EmployeesPage() {
         </span>
       </div>
 
-      {/* ── 3. Main Views: Cards Grid vs List Table ── */}
-      {loading ? (
+      {/* ── 3. Main Views: Cards Grid vs List Table vs Hierarchy Tree ── */}
+      {viewMode === 'tree' ? (
+        <EmployeeHierarchyTree canManageHierarchy={canDelete} />
+      ) : loading ? (
         viewMode === 'kanban' || viewMode === 'cards' ? (
           <div className="emp-cards-grid-wrap">
             <Skeleton variant="card" count={6} />
@@ -532,7 +546,7 @@ export default function EmployeesPage() {
                 </div>
 
                 <div className="emp-card__footer">
-                  <span className="emp-card__dept">{emp.department}</span>
+                  <span className="emp-card__dept">{emp.department} &bull; {emp.yearsOfService}</span>
                   <span className="emp-card__wage">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                       <rect x="2" y="4" width="20" height="16" rx="2" />
@@ -567,6 +581,7 @@ export default function EmployeesPage() {
                   <th>Employee</th>
                   <th>Role &amp; Department</th>
                   <th>Status</th>
+                  <th>Years of Service</th>
                   <th>Contract Type</th>
                   <th>Monthly Wage</th>
                   <th>Email</th>
@@ -602,6 +617,7 @@ export default function EmployeesPage() {
                         ● {emp.status?.replace('_', ' ')}
                       </span>
                     </td>
+                    <td style={{ fontWeight: 600, color: '#047857' }}>{emp.yearsOfService}</td>
                     <td>{emp.contractType}</td>
                     <td style={{ fontWeight: 700, color: '#0f172a' }}>{emp.wage}</td>
                     <td>{emp.email}</td>

@@ -27,10 +27,12 @@ const OrganizationsPage = lazy(() => import('../features/organizations/pages/Org
 const CelebrationsPage = lazy(() => import('../features/celebrations/pages/CelebrationsPage.jsx'));
 const ReimbursementsPage = lazy(() => import('../features/reimbursements/pages/ReimbursementsPage.jsx'));
 const AdvancesPage = lazy(() => import('../features/advances/pages/AdvancesPage.jsx'));
+const PerformancePage = lazy(() => import('../features/performance/pages/PerformancePage.jsx'));
+const PoliciesPage = lazy(() => import('../features/policies/pages/PoliciesPage.jsx'));
 
 // Role Groups
 const ALL_ADMIN_ROLES = ['SYSTEM_ADMIN', 'ORG_ADMIN', 'ADMIN'];
-const HR_AND_PAYROLL_ROLES = ['SYSTEM_ADMIN', 'ORG_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_PAYROLL_MANAGER', 'HR_PAYROLL_USER'];
+const HR_AND_PAYROLL_ROLES = ['SYSTEM_ADMIN', 'ORG_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_PAYROLL_MANAGER', 'HR_PAYROLL_USER', 'MANAGER'];
 const PAYROLL_ROLES = ['SYSTEM_ADMIN', 'ORG_ADMIN', 'ADMIN', 'HR_PAYROLL_MANAGER', 'HR_PAYROLL_USER'];
 const SYSTEM_ADMIN_ONLY = ['SYSTEM_ADMIN', 'ADMIN'];
 
@@ -105,6 +107,16 @@ export default function Router() {
             {/* Employee Advances — module gated */}
             <Route element={<RequireModule moduleId="advances" />}>
               <Route path="/advances" element={<AdvancesPage />} />
+            </Route>
+
+            {/* Performance Reviews — module gated */}
+            <Route element={<RequireModule moduleId="performance" />}>
+              <Route path="/performance" element={<PerformancePage />} />
+            </Route>
+
+            {/* Company Policies — module gated */}
+            <Route element={<RequireModule moduleId="policies" />}>
+              <Route path="/policies" element={<PoliciesPage />} />
             </Route>
 
             {/* Employees & Directory */}

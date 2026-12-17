@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { api } from '../../../lib/api.js';
-import { updateOrganizationModule, setOrganization } from '../../../store/slices/authSlice.js';
+import { updateOrganizationModule, setOrganization, updateHrmsSettings } from '../../../store/slices/authSlice.js';
 import NeuCard from '../../../components/ui/NeuCard.jsx';
 import NeuButton from '../../../components/ui/NeuButton.jsx';
 import NeuInput from '../../../components/ui/NeuInput.jsx';
@@ -57,6 +57,30 @@ export default function CustomizationPage() {
     attendanceHealth: true,
   });
 
+  // Centralized HRMS & Overtime settings state
+  const [hrmsForm, setHrmsForm] = useState({
+    overtimePayEnabled: true,
+    overtimeRateType: 'MULTIPLIER',
+    overtimeMultiplier: 1.5,
+    overtimeFixedHourlyRate: 0,
+    overtimeStandardDailyHours: 8,
+    overtimeStandardMonthlyDays: 22,
+    overtimeRequireApproval: false,
+    automaticAttendanceEnabled: false,
+    automaticAttendanceDefaultLocation: 'OFFICE',
+    workFromHomeEnabled: true,
+    workFromOfficeEnabled: true,
+    clientLocationEnabled: true,
+    otherLocationEnabled: true,
+    employeeSelfServiceEnabled: true,
+    employeePayslipDownloadEnabled: true,
+    performanceReviewEnabled: true,
+    companyPoliciesEnabled: true,
+    employeeDocumentUploadEnabled: true,
+    showBirthdaysOnDashboard: true,
+  });
+  const [savingHrms, setSavingHrms] = useState(false);
+
   useEffect(() => {
     fetchData();
   }, []);
@@ -64,17 +88,22 @@ export default function CustomizationPage() {
   async function fetchData() {
     setLoading(true);
     try {
-      const [regRes, orgRes, fieldsRes, dashRes] = await Promise.all([
+      const [regRes, orgRes, fieldsRes, dashRes, hrmsRes] = await Promise.all([
         api.get('/organizations/registry'),
         api.get('/organizations/current'),
         api.get('/organizations/current/custom-fields'),
         api.get('/organizations/current/settings/dashboard').catch(() => ({ data: { data: {} } })),
+        api.get('/organizations/current/hrms-settings').catch(() => ({ data: { data: null } })),
       ]);
 
       setRegistry(regRes.data.data || []);
       setOrgData(orgRes.data.data);
       dispatch(setOrganization(orgRes.data.data));
       setCustomFields(fieldsRes.data.data || []);
+      if (hrmsRes.data?.data) {
+        setHrmsForm((prev) => ({ ...prev, ...hrmsRes.data.data }));
+        dispatch(updateHrmsSettings(hrmsRes.data.data));
+      }
 
       const org = orgRes.data.data;
       setPrefsForm({
@@ -263,8 +292,33 @@ export default function CustomizationPage() {
     }
   }
 
+  async function handleSaveHrmsSettings(e) {
+    if (e?.preventDefault) e.preventDefault();
+    setSavingHrms(true);
+    try {
+      const payload = {
+        ...hrmsForm,
+        overtimeMultiplier: Number(hrmsForm.overtimeMultiplier) || 1.5,
+        overtimeFixedHourlyRate: Number(hrmsForm.overtimeFixedHourlyRate) || 0,
+        overtimeStandardDailyHours: Number(hrmsForm.overtimeStandardDailyHours) || 8,
+        overtimeStandardMonthlyDays: Number(hrmsForm.overtimeStandardMonthlyDays) || 22,
+      };
+      const res = await api.put('/organizations/current/hrms-settings', payload);
+      const saved = res.data?.data || payload;
+      setHrmsForm((prev) => ({ ...prev, ...saved }));
+      dispatch(updateHrmsSettings(saved));
+      setFeedback({ type: 'success', message: 'HRMS & Payroll Rules saved. Historical payroll records remain preserved.' });
+      setTimeout(() => setFeedback(null), 4000);
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.response?.data?.error?.message || err.message || 'Failed to save HRMS settings' });
+    } finally {
+      setSavingHrms(false);
+    }
+  }
+
   const tabs = [
     { id: 'modules', label: 'Modules Catalog', icon: '📦' },
+    { id: 'hrms', label: 'HRMS & Payroll Rules', icon: '🛡️' },
     { id: 'submodules', label: 'Feature Preferences', icon: '⚙️' },
     { id: 'fields', label: 'Employee Fields', icon: '📝' },
     { id: 'dashboard', label: 'Dashboard Layout', icon: '📊' },
@@ -605,6 +659,180 @@ export default function CustomizationPage() {
               </div>
             </form>
           </NeuCard>
+        </div>
+      )}
+
+      {/* ─── TAB 6: HRMS & PAYROLL RULES ─── */}
+      {activeTab === 'hrms' && (
+        <div className="customization-page__section">
+          <div className="customization-page__section-intro">
+            <h3>Centralised HRMS &amp; Payroll Configuration</h3>
+            <p>
+              Control organisation-level Overtime Pay, Automatic Attendance, Work Locations, and Employee Self-Service modules.
+              Disabling a feature preserves all historical records and never recalculates finalized payslips.
+            </p>
+          </div>
+
+          <form onSubmit={handleSaveHrmsSettings} style={{ display: 'grid', gap: '1.25rem' }}>
+            <NeuCard className="dashboard-customizer-card">
+              <h4 style={{ margin: '0 0 1rem', fontSize: '1rem', fontWeight: 700, color: '#0f172a' }}>
+                Feature Toggles
+              </h4>
+              <div className="dash-widget-list">
+                <NeuToggle
+                  checked={hrmsForm.overtimePayEnabled}
+                  onChange={(val) => setHrmsForm((prev) => ({ ...prev, overtimePayEnabled: val }))}
+                  label="Overtime Pay in Payroll"
+                  description="Include eligible overtime earnings in new payroll runs. Overtime hours continue to be tracked in attendance even when disabled."
+                />
+                <NeuToggle
+                  checked={hrmsForm.automaticAttendanceEnabled}
+                  onChange={(val) => setHrmsForm((prev) => ({ ...prev, automaticAttendanceEnabled: val }))}
+                  label="Automatic Attendance System"
+                  description="Automatically mark scheduled working days as Present unless an employee has approved leave, holiday, weekly off, or a manual entry."
+                />
+                <NeuToggle
+                  checked={hrmsForm.workFromOfficeEnabled}
+                  onChange={(val) => setHrmsForm((prev) => ({ ...prev, workFromOfficeEnabled: val }))}
+                  label="Work From Office (WFO)"
+                  description="Allow employees and managers to log on-site office attendance."
+                />
+                <NeuToggle
+                  checked={hrmsForm.workFromHomeEnabled}
+                  onChange={(val) => setHrmsForm((prev) => ({ ...prev, workFromHomeEnabled: val }))}
+                  label="Work From Home (WFH)"
+                  description="Allow employees and managers to record remote Work From Home check-ins."
+                />
+                <NeuToggle
+                  checked={hrmsForm.clientLocationEnabled}
+                  onChange={(val) => setHrmsForm((prev) => ({ ...prev, clientLocationEnabled: val }))}
+                  label="Client Location / On-Site"
+                  description="Allow logging attendance from external client sites."
+                />
+                <NeuToggle
+                  checked={hrmsForm.otherLocationEnabled}
+                  onChange={(val) => setHrmsForm((prev) => ({ ...prev, otherLocationEnabled: val }))}
+                  label="Other Work Locations"
+                  description="Allow coworking spaces, field travel, or custom work location notes."
+                />
+                <NeuToggle
+                  checked={hrmsForm.employeeSelfServiceEnabled}
+                  onChange={(val) => setHrmsForm((prev) => ({ ...prev, employeeSelfServiceEnabled: val }))}
+                  label="Employee Self-Service (ESS) Portal"
+                  description="Enable the self-service employee dashboard and profile portal."
+                />
+                <NeuToggle
+                  checked={hrmsForm.employeePayslipDownloadEnabled}
+                  onChange={(val) => setHrmsForm((prev) => ({ ...prev, employeePayslipDownloadEnabled: val }))}
+                  label="Employee Payslip PDF Download"
+                  description="Allow employees to view and download their own published/finalized monthly PDF payslips."
+                />
+                <NeuToggle
+                  checked={hrmsForm.performanceReviewEnabled}
+                  onChange={(val) => setHrmsForm((prev) => ({ ...prev, performanceReviewEnabled: val }))}
+                  label="Performance Review System"
+                  description="Enable review templates, employee self-assessments, and manager evaluations."
+                />
+                <NeuToggle
+                  checked={hrmsForm.companyPoliciesEnabled}
+                  onChange={(val) => setHrmsForm((prev) => ({ ...prev, companyPoliciesEnabled: val }))}
+                  label="Company Policies & Acknowledgements"
+                  description="Enable publishing company policies, versioning, PDF guides, and employee sign-offs."
+                />
+                <NeuToggle
+                  checked={hrmsForm.employeeDocumentUploadEnabled}
+                  onChange={(val) => setHrmsForm((prev) => ({ ...prev, employeeDocumentUploadEnabled: val }))}
+                  label="Employee Contracts & Document Vault"
+                  description="Enable HR document uploads, version tracking, and employee contract downloads."
+                />
+                <NeuToggle
+                  checked={hrmsForm.showBirthdaysOnDashboard}
+                  onChange={(val) => setHrmsForm((prev) => ({ ...prev, showBirthdaysOnDashboard: val }))}
+                  label="Show Upcoming Birthdays Alert"
+                  description="Display upcoming employee birthdays in HR Dashboard alerts when privacy policy allows."
+                />
+              </div>
+            </NeuCard>
+
+            <NeuCard className="preferences-card">
+              <h4 style={{ margin: '0 0 1rem', fontSize: '1rem', fontWeight: 700, color: '#0f172a' }}>
+                Overtime Calculation &amp; Automatic Attendance Rules
+              </h4>
+              <div className="form-grid">
+                <NeuSelect
+                  label="Overtime Rate Calculation Method"
+                  value={hrmsForm.overtimeRateType}
+                  onChange={(e) => setHrmsForm({ ...hrmsForm, overtimeRateType: e.target.value })}
+                  options={[
+                    { value: 'MULTIPLIER', label: 'Hourly Salary Multiplier (e.g. 1.5x)' },
+                    { value: 'FIXED_HOURLY', label: 'Fixed Hourly Overtime Rate' },
+                  ]}
+                />
+                {hrmsForm.overtimeRateType === 'MULTIPLIER' ? (
+                  <NeuInput
+                    label="Overtime Rate Multiplier"
+                    type="number"
+                    step="0.1"
+                    min="0.5"
+                    max="5"
+                    value={hrmsForm.overtimeMultiplier}
+                    onChange={(e) => setHrmsForm({ ...hrmsForm, overtimeMultiplier: e.target.value })}
+                  />
+                ) : (
+                  <NeuInput
+                    label="Fixed Hourly Overtime Rate"
+                    type="number"
+                    step="1"
+                    min="0"
+                    value={hrmsForm.overtimeFixedHourlyRate}
+                    onChange={(e) => setHrmsForm({ ...hrmsForm, overtimeFixedHourlyRate: e.target.value })}
+                  />
+                )}
+                <NeuInput
+                  label="Standard Daily Working Hours"
+                  type="number"
+                  step="0.5"
+                  min="1"
+                  max="16"
+                  value={hrmsForm.overtimeStandardDailyHours}
+                  onChange={(e) => setHrmsForm({ ...hrmsForm, overtimeStandardDailyHours: e.target.value })}
+                />
+                <NeuInput
+                  label="Standard Working Days / Month"
+                  type="number"
+                  min="1"
+                  max="31"
+                  value={hrmsForm.overtimeStandardMonthlyDays}
+                  onChange={(e) => setHrmsForm({ ...hrmsForm, overtimeStandardMonthlyDays: e.target.value })}
+                />
+                <NeuSelect
+                  label="Default Auto-Attendance Work Location"
+                  value={hrmsForm.automaticAttendanceDefaultLocation}
+                  onChange={(e) => setHrmsForm({ ...hrmsForm, automaticAttendanceDefaultLocation: e.target.value })}
+                  options={[
+                    { value: 'OFFICE', label: 'Work From Office (WFO)' },
+                    { value: 'HOME', label: 'Work From Home (WFH)' },
+                    { value: 'CLIENT', label: 'Client Location' },
+                  ]}
+                />
+              </div>
+
+              <div style={{ marginTop: '1rem' }}>
+                <NeuToggle
+                  checked={hrmsForm.overtimeRequireApproval}
+                  onChange={(val) => setHrmsForm((prev) => ({ ...prev, overtimeRequireApproval: val }))}
+                  label="Require Manager / HR Overtime Approval"
+                  description="When enabled, only attendance records explicitly marked as Overtime Approved will be paid."
+                />
+              </div>
+
+              <div className="preferences-form__actions" style={{ marginTop: '1.25rem' }}>
+                <NeuButton variant="primary" type="submit" disabled={savingHrms}>
+                  {savingHrms ? 'Saving Rules...' : 'Save HRMS & Payroll Rules'}
+                </NeuButton>
+              </div>
+            </NeuCard>
+          </form>
         </div>
       )}
 

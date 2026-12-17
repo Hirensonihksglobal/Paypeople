@@ -1,6 +1,8 @@
 import { AppError } from '../../shared/errors.js';
 import { prisma } from '../../shared/prisma.js';
 import { computeBatch } from '../../engine/index.js';
+import { getOrgHrmsSettings } from '../organizations/hrms-settings.service.js';
+import { applyOvertimePayToResult } from './overtime-calculator.js';
 
 function toDate(value) {
   return new Date(value);
@@ -43,24 +45,33 @@ export async function previewPayslip({ employee_id: employeeId, period_start: pe
 
   const structure = await resolveStructure(structureId, contract.structureId);
 
-  const [attendance, timeOff] = await Promise.all([
-    prisma.attendance.aggregate({
+  const [attendanceRows, timeOff, hrmsSettings] = await Promise.all([
+    prisma.attendance.findMany({
       where: { employeeId, attendanceDate: { gte: start, lte: end } },
-      _count: { _all: true },
-      _sum: { workedHours: true, overtimeHours: true },
+      select: { workedHours: true, overtimeHours: true, approvedOvertimeHours: true, overtimeApproved: true },
     }),
     prisma.timeOffRequest.aggregate({
       where: { employeeId, status: 'APPROVED', dateFrom: { gte: start }, dateTo: { lte: end } },
       _sum: { days: true },
     }),
+    getOrgHrmsSettings(employee.organizationId),
   ]);
+
+  let totalWorkedHours = 0;
+  let totalOvertimeHours = 0;
+  for (const row of attendanceRows) {
+    totalWorkedHours += Number(row.workedHours ?? 0);
+    if (row.overtimeApproved !== false) {
+      totalOvertimeHours += Number(row.approvedOvertimeHours ?? row.overtimeHours ?? 0);
+    }
+  }
 
   const inputs = {
     wage: Number(contract.wage),
     weekly_hours: Number(contract.workingSchedule?.weeklyHours ?? 40),
-    worked_days: attendance._count._all,
-    worked_hours: Number(attendance._sum.workedHours ?? 0),
-    overtime_hours: Number(attendance._sum.overtimeHours ?? 0),
+    worked_days: attendanceRows.length,
+    worked_hours: Number(totalWorkedHours.toFixed(2)),
+    overtime_hours: Number(totalOvertimeHours.toFixed(2)),
     leave_days: Number(timeOff._sum.days ?? 0),
   };
 
@@ -70,7 +81,7 @@ export async function previewPayslip({ employee_id: employeeId, period_start: pe
     employees: [{ ref: employeeId, inputs }],
   });
 
-  const result = results[0];
+  let result = results[0];
   if (!result.ok) {
     throw new AppError(
       422,
@@ -79,6 +90,13 @@ export async function previewPayslip({ employee_id: employeeId, period_start: pe
       result.warnings.map((w) => ({ rule_code: null, message: w.message }))
     );
   }
+
+  result = applyOvertimePayToResult({
+    result,
+    rules: engineRules,
+    inputs,
+    hrmsSettings,
+  });
 
   return {
     employee_id: employeeId,

@@ -21,7 +21,7 @@ export async function renderPayslipPdf(payslip) {
     try {
       const doc = new PDFDocument({
         size: 'A4',
-        margin: 50,
+        margin: 45,
       });
 
       const chunks = [];
@@ -30,93 +30,125 @@ export async function renderPayslipPdf(payslip) {
       doc.on('error', (err) => reject(err));
 
       const pageWidth = 595.28;
-      const margin = 50;
-      const contentWidth = pageWidth - margin * 2; // 495.28 pt
+      const margin = 45;
+      const contentWidth = pageWidth - margin * 2;
+      const currency = payslip.currency || 'INR';
+      const orgName = payslip.organization?.name || 'Paypeople Global Corp';
 
-      // Header Banner
-      doc.fillColor('#1e293b').fontSize(16).font('Helvetica-Bold');
-      doc.text('Pay365 — HR & Payroll', margin, 50, { align: 'left' });
+      // Top Header Banner
+      doc.rect(margin, 40, contentWidth, 44).fill('#f8fafc');
+      doc.strokeColor('#cbd5e1').lineWidth(0.75).rect(margin, 40, contentWidth, 44).stroke();
 
-      doc.fillColor('#475569').fontSize(16).font('Helvetica-Bold');
-      doc.text('Payslip', margin, 50, { align: 'right', width: contentWidth });
+      doc.fillColor('#1e3a8a').fontSize(15).font('Helvetica-Bold');
+      doc.text(orgName, margin + 12, 50, { width: 320, ellipsis: true });
+      doc.fillColor('#64748b').fontSize(8.5).font('Helvetica');
+      doc.text('Salary Statement / Confidential Payslip', margin + 12, 68);
 
-      // Decorative Rule
-      doc.strokeColor('#cbd5e1').lineWidth(1);
-      doc.moveTo(margin, 72).lineTo(margin + contentWidth, 72).stroke();
+      doc.fillColor('#0f172a').fontSize(14).font('Helvetica-Bold');
+      doc.text('PAYSLIP', margin, 53, { align: 'right', width: contentWidth - 12 });
 
-      // Employee & Period Details Grid
-      let y = 84;
-      doc.fontSize(10).font('Helvetica');
+      // Employee & Pay Period Grid
+      let y = 98;
+      const col1X = margin;
+      const col1ValX = margin + 92;
+      const col2X = margin + 265;
+      const col2ValX = margin + 358;
 
-      // Row 1
-      doc.fillColor('#64748b').text('Employee:', margin, y);
-      doc.fillColor('#0f172a').font('Helvetica-Bold').text(
-        `${payslip.employee_name || 'N/A'} (${payslip.employee_code || 'N/A'})`,
-        margin + 70,
-        y
+      const drawDetailRow = (label1, val1, label2, val2) => {
+        doc.fontSize(9).font('Helvetica').fillColor('#64748b').text(label1, col1X, y);
+        doc.font('Helvetica-Bold').fillColor('#0f172a').text(val1 || '—', col1ValX, y, { width: 162, ellipsis: true });
+        doc.font('Helvetica').fillColor('#64748b').text(label2, col2X, y);
+        doc.font('Helvetica-Bold').fillColor('#0f172a').text(val2 || '—', col2ValX, y, { width: 145, ellipsis: true });
+        y += 16;
+      };
+
+      const periodStr = `${formatDate(payslip.period_start)} to ${formatDate(payslip.period_end)}`;
+      drawDetailRow(
+        'Employee Name:',
+        payslip.employee_name || 'N/A',
+        'Pay Period:',
+        periodStr
+      );
+      drawDetailRow(
+        'Employee ID:',
+        payslip.employee_code || 'N/A',
+        'Working Days:',
+        `${payslip.working_days ?? payslip.worked_days ?? 0}`
+      );
+      drawDetailRow(
+        'Designation:',
+        payslip.designation || payslip.employee?.designation || '—',
+        'Present Days:',
+        `${payslip.present_days ?? payslip.worked_days ?? 0}`
+      );
+      drawDetailRow(
+        'Department:',
+        payslip.department || payslip.employee?.department || '—',
+        'Leave Days:',
+        `${payslip.leave_days ?? 0}`
+      );
+      drawDetailRow(
+        'PAN Number:',
+        payslip.pan_number || payslip.employee?.pan_number || 'Not Provided',
+        'Payrun Status:',
+        `${payslip.payrun?.name || 'Payroll'} (${payslip.status || 'PAID'})`
       );
 
-      const periodStr = `${formatDate(payslip.period_start)} → ${formatDate(payslip.period_end)}`;
-      doc.fillColor('#64748b').font('Helvetica').text('Period:', margin + 280, y);
-      doc.fillColor('#0f172a').font('Helvetica-Bold').text(periodStr, margin + 330, y);
-
-      // Row 2
-      y += 18;
-      const payrunName = payslip.payrun?.name || 'Standard Payrun';
-      const payrunStatus = payslip.payrun?.status || payslip.status || 'COMPUTED';
-
-      doc.fillColor('#64748b').font('Helvetica').text('Payrun:', margin, y);
-      doc.fillColor('#0f172a').font('Helvetica-Bold').text(`${payrunName} (${payrunStatus})`, margin + 70, y);
-
-      if (payslip.worked_days != null) {
-        doc.fillColor('#64748b').font('Helvetica').text('Worked Days:', margin + 280, y);
-        doc.fillColor('#0f172a').font('Helvetica-Bold').text(`${payslip.worked_days}`, margin + 360, y);
-      }
+      // Divider
+      y += 6;
+      doc.strokeColor('#cbd5e1').lineWidth(0.75).moveTo(margin, y).lineTo(margin + contentWidth, y).stroke();
+      y += 12;
 
       // Line Table Header
-      y += 30;
-      doc.rect(margin, y, contentWidth, 22).fill('#f1f5f9');
-
-      doc.fillColor('#334155').fontSize(9).font('Helvetica-Bold');
-      doc.text('CODE', margin + 8, y + 6);
-      doc.text('NAME', margin + 80, y + 6);
-      doc.text('CATEGORY', margin + 250, y + 6);
-      doc.text('AMOUNT (INR)', margin, y + 6, { align: 'right', width: contentWidth - 8 });
+      doc.rect(margin, y, contentWidth, 22).fill('#1e293b');
+      doc.fillColor('#ffffff').fontSize(8.5).font('Helvetica-Bold');
+      doc.text('CODE', margin + 8, y + 7);
+      doc.text('COMPONENT', margin + 85, y + 7);
+      doc.text('CATEGORY', margin + 275, y + 7);
+      doc.text(`AMOUNT (${currency})`, margin, y + 7, { align: 'right', width: contentWidth - 10 });
 
       y += 24;
-
-      // Line Table Body
       doc.fontSize(9).font('Helvetica');
       const lines = payslip.lines || [];
 
       lines.forEach((line, index) => {
-        // Subtle alternating row tint
+        if (y > 700) {
+          doc.addPage();
+          y = 50;
+        }
         if (index % 2 === 1) {
           doc.rect(margin, y - 2, contentWidth, 18).fill('#f8fafc');
         }
 
         doc.fillColor('#1e293b').font('Helvetica');
         doc.text(line.code || '', margin + 8, y + 2);
-        doc.text(line.name || '', margin + 80, y + 2, { width: 160, ellipsis: true });
-        doc.text(line.category || '', margin + 250, y + 2);
+        doc.text(line.name || '', margin + 85, y + 2, { width: 182, ellipsis: true });
+        doc.text(line.category || '', margin + 275, y + 2);
 
         const isDeduction = (line.category || '').toUpperCase() === 'DEDUCTION' || Number(line.amount) < 0;
-        const formattedAmount = formatCurrency(line.amount);
-
         doc.fillColor(isDeduction ? '#b91c1c' : '#1e293b');
-        doc.text(formattedAmount, margin, y + 2, { align: 'right', width: contentWidth - 8 });
+        doc.text(formatCurrency(line.amount), margin, y + 2, { align: 'right', width: contentWidth - 10 });
 
         y += 18;
       });
 
-      // Divider above totals
-      y += 8;
-      doc.strokeColor('#cbd5e1').lineWidth(0.75);
-      doc.moveTo(margin, y).lineTo(margin + contentWidth, y).stroke();
-      y += 10;
+      // Summary Box
+      y += 12;
+      doc.strokeColor('#cbd5e1').lineWidth(0.75).moveTo(margin, y).lineTo(margin + contentWidth, y).stroke();
+      y += 12;
 
-      // Totals Block (Right-aligned summary card)
-      const totalsWidth = 220;
+      const b = payslip.breakdown || {};
+      // Left summary breakdown
+      const leftSummaryY = y;
+      doc.fontSize(8.5).font('Helvetica-Bold').fillColor('#334155').text('SALARY SUMMARY', margin, leftSummaryY);
+      doc.fontSize(8.5).font('Helvetica').fillColor('#475569');
+      doc.text(`Basic + HRA: ${currency} ${formatCurrency((b.basic_salary || 0) + (b.hra || 0))}`, margin, leftSummaryY + 15);
+      doc.text(`Allowances & Bonus: ${currency} ${formatCurrency((b.allowances || 0) + (b.bonus_earnings || 0))}`, margin, leftSummaryY + 28);
+      doc.text(`Overtime Earnings: ${currency} ${formatCurrency(b.overtime_earnings || 0)}`, margin, leftSummaryY + 41);
+      doc.text(`Tax & Other Deductions: ${currency} ${formatCurrency((b.tax_deduction || 0) + (b.other_deductions || 0))}`, margin, leftSummaryY + 54);
+
+      // Right totals card
+      const totalsWidth = 225;
       const totalsLeft = margin + contentWidth - totalsWidth;
 
       doc.fontSize(9).font('Helvetica');
@@ -134,39 +166,31 @@ export async function renderPayslipPdf(payslip) {
       });
 
       y += 16;
-      doc.strokeColor('#e2e8f0').lineWidth(0.5);
-      doc.moveTo(totalsLeft, y).lineTo(margin + contentWidth, y).stroke();
-      y += 6;
-
-      // Net Total Box
-      doc.rect(totalsLeft - 4, y - 2, totalsWidth + 4, 26).fill('#ecfdf5');
-      doc.fillColor('#065f46').fontSize(11).font('Helvetica-Bold');
-      doc.text('NET SALARY:', totalsLeft + 4, y + 5);
-      doc.text(`INR ${formatCurrency(payslip.net)}`, totalsLeft, y + 5, {
+      doc.rect(totalsLeft - 4, y, totalsWidth + 4, 28).fill('#ecfdf5');
+      doc.strokeColor('#a7f3d0').lineWidth(0.75).rect(totalsLeft - 4, y, totalsWidth + 4, 28).stroke();
+      doc.fillColor('#065f46').fontSize(10.5).font('Helvetica-Bold');
+      doc.text('NET PAYABLE:', totalsLeft + 4, y + 8);
+      doc.text(`${currency} ${formatCurrency(payslip.net)}`, totalsLeft, y + 8, {
         align: 'right',
         width: totalsWidth - 8,
       });
 
-      y += 38;
+      y = Math.max(y + 40, leftSummaryY + 78);
 
       // Amount in Words
       const words = numberToIndianWords(payslip.net);
       doc.rect(margin, y, contentWidth, 24).fill('#f8fafc');
       doc.strokeColor('#e2e8f0').lineWidth(0.5).rect(margin, y, contentWidth, 24).stroke();
-
       doc.fillColor('#475569').fontSize(8.5).font('Helvetica-Oblique');
-      doc.text(`Amount in words: ${words}`, margin + 8, y + 7, {
-        width: contentWidth - 16,
-      });
+      doc.text(`Amount in words: ${words}`, margin + 8, y + 7, { width: contentWidth - 16 });
 
       // Static Bottom Footer
       const footerY = 785;
       doc.strokeColor('#f1f5f9').lineWidth(0.5);
       doc.moveTo(margin, footerY - 8).lineTo(margin + contentWidth, footerY - 8).stroke();
-
       const generatedOn = new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
       doc.fillColor('#94a3b8').fontSize(7.5).font('Helvetica');
-      doc.text(`Generated automatically by Pay365 Payroll System on ${generatedOn}`, margin, footerY, {
+      doc.text(`System-generated payslip by ${orgName} on ${generatedOn}`, margin, footerY, {
         align: 'center',
         width: contentWidth,
       });

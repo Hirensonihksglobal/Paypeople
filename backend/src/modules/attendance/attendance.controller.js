@@ -1,9 +1,10 @@
 import { AppError } from '../../shared/errors.js';
 import * as attendanceService from './attendance.service.js';
+import * as automationService from './attendance-automation.service.js';
 
 export async function getAttendanceMatrix(req, res, next) {
   try {
-    const { start_date, end_date, employee_id, department_id, designation_id, status, search } = req.query;
+    const { start_date, end_date, employee_id, department_id, designation_id, status, work_location, search } = req.query;
 
     const result = await attendanceService.getAttendanceMatrix({
       start_date,
@@ -12,8 +13,10 @@ export async function getAttendanceMatrix(req, res, next) {
       department_id,
       designation_id,
       status,
+      work_location,
       search,
-      organization_id: req.user?.organizationId,
+      organization_id: req.user?.organization_id || req.user?.organizationId,
+      manager_employee_id: req.user?.role === 'MANAGER' ? req.user.employee_id : null,
     });
 
     return res.status(200).json({
@@ -27,20 +30,25 @@ export async function getAttendanceMatrix(req, res, next) {
 
 export async function listAttendance(req, res, next) {
   try {
-    const { employee_id, start_date, end_date, status, source, search, page, limit } = req.query;
+    const { employee_id, start_date, end_date, status, source, work_location, search, page, limit } = req.query;
 
     // Regular EMPLOYEE can only list their own attendance records
     let targetEmployeeId = employee_id;
+    let managerEmployeeId = null;
     if (req.user?.role === 'EMPLOYEE') {
       targetEmployeeId = req.user.employee_id || '00000000-0000-0000-0000-000000000000';
+    } else if (req.user?.role === 'MANAGER') {
+      managerEmployeeId = req.user.employee_id || null;
     }
 
     const result = await attendanceService.listAttendance({
       employee_id: targetEmployeeId,
+      manager_employee_id: managerEmployeeId,
       start_date,
       end_date,
       status,
       source,
+      work_location,
       search,
       page,
       limit,
@@ -95,6 +103,8 @@ export async function checkIn(req, res, next) {
       employee_id: employeeId,
       check_in_time: req.body.check_in,
       source,
+      work_location: req.body.work_location || 'OFFICE',
+      work_location_note: req.body.work_location_note || null,
       actorId: req.user.id,
     });
 
@@ -123,6 +133,8 @@ export async function checkOut(req, res, next) {
     const record = await attendanceService.checkOut({
       employee_id: employeeId,
       check_out_time: req.body.check_out,
+      work_location: req.body.work_location,
+      work_location_note: req.body.work_location_note,
       actorId: req.user.id,
     });
 
@@ -155,10 +167,65 @@ export async function updateAttendance(req, res, next) {
     const record = await attendanceService.updateAttendance(req.params.id, {
       ...req.body,
       actorId: req.user.id,
+      actorRole: req.user.role,
+      actorEmployeeId: req.user.employee_id,
     });
     return res.status(200).json({
       success: true,
       data: record,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getAttendanceReport(req, res, next) {
+  try {
+    const { period_type, start_date, end_date, work_location, department_id } = req.query;
+    const report = await attendanceService.getAttendanceReport({
+      period_type,
+      start_date,
+      end_date,
+      work_location,
+      department_id,
+      organization_id: req.user?.organization_id || req.user?.organizationId,
+      manager_employee_id: req.user?.role === 'MANAGER' ? req.user.employee_id : null,
+    });
+    return res.status(200).json({
+      success: true,
+      data: report,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function runAutoAttendance(req, res, next) {
+  try {
+    const log = await automationService.runAutomaticAttendance({
+      organizationId: req.user?.organization_id || req.user?.organizationId || req.body?.organization_id,
+      date: req.body?.date,
+      triggerType: 'MANUAL',
+      actorId: req.user.id,
+    });
+    return res.status(200).json({
+      success: true,
+      data: log,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getAutoAttendanceLogs(req, res, next) {
+  try {
+    const logs = await automationService.listAutomationLogs(
+      req.user?.organization_id || req.user?.organizationId,
+      req.query?.limit
+    );
+    return res.status(200).json({
+      success: true,
+      data: logs,
     });
   } catch (err) {
     next(err);

@@ -68,7 +68,12 @@ const createEmployeeSchema = z.object({
   bank_account_name: z.string().max(120).nullable().optional(),
   bank_account_number: bankAccountSchema.nullable().optional(),
   bank_ifsc: ifscSchema.nullable().optional(),
-  role: z.enum(['EMPLOYEE', 'HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ADMIN']).optional(),
+  pan_number: z.string().max(20).nullable().optional(),
+  work_branch: z.string().max(80).nullable().optional(),
+  probation_end_date: dateStringSchema.nullable().optional(),
+  notice_period_start_date: dateStringSchema.nullable().optional(),
+  notice_period_end_date: dateStringSchema.nullable().optional(),
+  role: z.enum(['EMPLOYEE', 'MANAGER', 'HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ADMIN']).optional(),
   initial_leaves: z.record(z.any()).optional(),
   allocations: z.record(z.any()).optional(),
 });
@@ -89,6 +94,11 @@ const updateEmployeeSchema = z.object({
   bank_account_name: z.string().max(120).nullable().optional(),
   bank_account_number: bankAccountSchema.nullable().optional(),
   bank_ifsc: ifscSchema.nullable().optional(),
+  pan_number: z.string().max(20).nullable().optional(),
+  work_branch: z.string().max(80).nullable().optional(),
+  probation_end_date: dateStringSchema.nullable().optional(),
+  notice_period_start_date: dateStringSchema.nullable().optional(),
+  notice_period_end_date: dateStringSchema.nullable().optional(),
 });
 
 const updateStatusSchema = z.object({
@@ -102,10 +112,17 @@ router.use(requireAuth);
 
 router.get('/departments', employees.listDepartments);
 router.get('/jobs', employees.listJobs);
+router.get(
+  '/hierarchy',
+  requireRole('ADMIN', 'ORG_ADMIN', 'SYSTEM_ADMIN', 'HR_MANAGER', 'HR_PAYROLL_MANAGER', 'HR_PAYROLL_USER', 'MANAGER'),
+  employees.getHierarchy
+);
+
+const HR_ROLES = ['ADMIN', 'ORG_ADMIN', 'SYSTEM_ADMIN', 'HR_MANAGER', 'HR_PAYROLL_MANAGER', 'HR_PAYROLL_USER'];
 
 router.get(
   '/',
-  requireRole('ADMIN', 'HR_MANAGER', 'HR_PAYROLL_MANAGER', 'HR_PAYROLL_USER'),
+  requireRole(...HR_ROLES, 'MANAGER'),
   validateQuery(listEmployeesQuerySchema),
   employees.listEmployees
 );
@@ -115,8 +132,6 @@ router.get(
   '/:id',
   employees.getEmployee
 );
-
-const HR_ROLES = ['ADMIN', 'HR_MANAGER', 'HR_PAYROLL_MANAGER', 'HR_PAYROLL_USER'];
 
 router.post(
   '/',
@@ -141,7 +156,7 @@ router.patch(
 
 router.delete(
   '/:id',
-  requireRole('ADMIN', 'HR_MANAGER'),
+  requireRole('ADMIN', 'ORG_ADMIN', 'SYSTEM_ADMIN', 'HR_MANAGER'),
   employees.deleteEmployee
 );
 

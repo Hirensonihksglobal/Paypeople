@@ -47,7 +47,7 @@ export async function getEmployee(req, res, next) {
         });
       }
     } else {
-      const HR_ROLES = ['ADMIN', 'HR_MANAGER', 'HR_PAYROLL_MANAGER', 'HR_PAYROLL_USER'];
+      const HR_ROLES = ['ADMIN', 'ORG_ADMIN', 'SYSTEM_ADMIN', 'HR_MANAGER', 'HR_PAYROLL_MANAGER', 'HR_PAYROLL_USER'];
       if (!HR_ROLES.includes(req.user.role)) {
         return res.status(403).json({
           success: false,
@@ -125,7 +125,7 @@ export async function updateEmployee(req, res, next) {
       }
       updateData = filtered;
     } else {
-      const HR_ROLES = ['ADMIN', 'HR_MANAGER', 'HR_PAYROLL_MANAGER', 'HR_PAYROLL_USER'];
+      const HR_ROLES = ['ADMIN', 'ORG_ADMIN', 'SYSTEM_ADMIN', 'HR_MANAGER', 'HR_PAYROLL_MANAGER', 'HR_PAYROLL_USER'];
       if (!HR_ROLES.includes(req.user.role)) {
         return res.status(403).json({
           success: false,
@@ -184,6 +184,21 @@ export async function listJobs(req, res, next) {
     return res.status(200).json({
       success: true,
       data: jobs,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getHierarchy(req, res, next) {
+  try {
+    const hierarchy = await employeeService.getEmployeeHierarchy({
+      organization_id: req.user?.organization_id || req.user?.organizationId,
+      include_terminated: req.query.include_terminated === 'true',
+    });
+    return res.status(200).json({
+      success: true,
+      data: hierarchy,
     });
   } catch (err) {
     next(err);

@@ -2,8 +2,46 @@ import { PrismaClient } from '@prisma/client';
 import { AppError } from '../../shared/errors.js';
 import { getBusinessAttendanceDate } from '../../shared/timezone.js';
 import { writeAudit } from '../../shared/audit.js';
+import { getOrgHrmsSettings } from '../organizations/hrms-settings.service.js';
 
 const prisma = new PrismaClient();
+
+async function assertWorkLocationAllowed(organizationId, workLocation) {
+  if (!workLocation) return 'OFFICE';
+  const loc = String(workLocation).toUpperCase();
+  const hrms = await getOrgHrmsSettings(organizationId);
+  if (loc === 'HOME' && hrms.workFromHomeEnabled === false) {
+    throw new AppError(403, 'FEATURE_DISABLED', 'Work From Home (WFH) is disabled by your organisation.');
+  }
+  if (loc === 'OFFICE' && hrms.workFromOfficeEnabled === false) {
+    throw new AppError(403, 'FEATURE_DISABLED', 'Work From Office (WFO) is disabled by your organisation.');
+  }
+  if (loc === 'CLIENT' && hrms.clientLocationEnabled === false) {
+    throw new AppError(403, 'FEATURE_DISABLED', 'Client Location / On-site is disabled by your organisation.');
+  }
+  if ((loc === 'OTHER' || loc === 'REMOTE') && hrms.otherLocationEnabled === false) {
+    throw new AppError(403, 'FEATURE_DISABLED', 'Other / Remote work location is disabled by your organisation.');
+  }
+  return loc;
+}
+
+async function computeScheduleOvertimeHours(employeeId, attendanceDate, workedHours, linesOverride = null) {
+  if (workedHours === null || workedHours === undefined) return 0;
+  let lines = linesOverride;
+  if (!lines) {
+    const emp = await prisma.employee.findUnique({
+      where: { id: employeeId },
+      select: { workingSchedule: { select: { lines: true } } },
+    });
+    lines = emp?.workingSchedule?.lines || [];
+  }
+  const jsDay = new Date(attendanceDate).getDay();
+  const dayLine = lines.find((l) => l.dayOfWeek === jsDay);
+  const scheduledHours = dayLine
+    ? Math.max(0, (dayLine.endMinutes - dayLine.startMinutes - dayLine.breakMinutes) / 60)
+    : 8;
+  return Number(Math.max(0, workedHours - scheduledHours).toFixed(2));
+}
 
 function computeWorkedHours(checkIn, checkOut) {
   if (!checkIn || !checkOut) return null;
@@ -72,8 +110,13 @@ const formatAttendance = (a) => {
     check_out: a.checkOut,
     worked_hours: a.workedHours !== null ? Number(a.workedHours) : null,
     overtime_hours: Number(a.overtimeHours || 0),
+    approved_overtime_hours: a.approvedOvertimeHours !== null && a.approvedOvertimeHours !== undefined ? Number(a.approvedOvertimeHours) : Number(a.overtimeHours || 0),
+    overtime_approved: a.overtimeApproved !== false,
     status: isPastOpen ? 'MISSING_CHECKOUT' : a.status,
     source: a.source,
+    work_location: a.workLocation || 'OFFICE',
+    work_location_note: a.workLocationNote || null,
+    is_manual_override: Boolean(a.isManualOverride),
     note: a.note,
     created_at: a.createdAt,
     updated_at: a.updatedAt,
@@ -82,10 +125,12 @@ const formatAttendance = (a) => {
 
 export async function listAttendance({
   employee_id,
+  manager_employee_id,
   start_date,
   end_date,
   status,
   source,
+  work_location,
   search,
   page = 1,
   limit = 20,
@@ -94,12 +139,19 @@ export async function listAttendance({
 
   if (employee_id && employee_id !== 'ALL' && employee_id !== 'all') {
     where.employeeId = employee_id;
+  } else if (manager_employee_id) {
+    where.employee = {
+      OR: [{ id: manager_employee_id }, { managerId: manager_employee_id }],
+    };
   }
   if (status && status !== 'ALL' && status !== 'all') {
     where.status = status;
   }
   if (source && source !== 'ALL' && source !== 'all') {
     where.source = source;
+  }
+  if (work_location && work_location !== 'ALL' && work_location !== 'all') {
+    where.workLocation = String(work_location).toUpperCase();
   }
 
   if (search && search.trim()) {
@@ -186,7 +238,7 @@ export async function getAttendanceById(id) {
   return formatAttendance(record);
 }
 
-export async function checkIn({ employee_id, check_in_time, source = 'SELF' }) {
+export async function checkIn({ employee_id, check_in_time, source = 'SELF', work_location = 'OFFICE', work_location_note = null, actorId = null }) {
   const employee = await prisma.employee.findUnique({
     where: { id: employee_id },
     include: { workingSchedule: { include: { lines: true } } },
@@ -194,6 +246,8 @@ export async function checkIn({ employee_id, check_in_time, source = 'SELF' }) {
   if (!employee) {
     throw new AppError(404, 'NOT_FOUND', 'Employee not found');
   }
+
+  const allowedLocation = await assertWorkLocationAllowed(employee.organizationId, work_location);
 
   const now = check_in_time ? new Date(check_in_time) : new Date();
   const attendanceDate = getBusinessAttendanceDate(now);
@@ -216,7 +270,11 @@ export async function checkIn({ employee_id, check_in_time, source = 'SELF' }) {
   const dayLine = employee.workingSchedule?.lines?.find((l) => l.dayOfWeek === jsDay);
   const GRACE_MINUTES = 15;
   const status =
-    dayLine && istMinutes(now) > dayLine.startMinutes + GRACE_MINUTES ? 'LATE' : 'PRESENT';
+    dayLine && istMinutes(now) > dayLine.startMinutes + GRACE_MINUTES
+      ? 'LATE'
+      : allowedLocation === 'HOME'
+      ? 'WORK_FROM_HOME'
+      : 'PRESENT';
 
   let record;
   try {
@@ -227,6 +285,9 @@ export async function checkIn({ employee_id, check_in_time, source = 'SELF' }) {
         checkIn: now,
         status,
         source,
+        workLocation: allowedLocation,
+        workLocationNote: work_location_note || null,
+        isManualOverride: source === 'HR',
       },
       include: {
         employee: {
@@ -242,10 +303,18 @@ export async function checkIn({ employee_id, check_in_time, source = 'SELF' }) {
     throw err;
   }
 
+  await writeAudit(prisma, {
+    actorId,
+    action: 'ATTENDANCE_CHECK_IN',
+    entity: 'attendance',
+    entityId: record.id,
+    payload: { employee_id, work_location: allowedLocation, source },
+  });
+
   return formatAttendance(record);
 }
 
-export async function checkOut({ employee_id, check_out_time }) {
+export async function checkOut({ employee_id, check_out_time, work_location, work_location_note, actorId = null }) {
   const now = check_out_time ? new Date(check_out_time) : new Date();
   const attendanceDate = getBusinessAttendanceDate(now);
 
@@ -273,18 +342,27 @@ export async function checkOut({ employee_id, check_out_time }) {
 
   assertCheckoutAfterCheckin(record.checkIn, now);
 
+  const allowedLocation = work_location
+    ? await assertWorkLocationAllowed(record.employee.organizationId, work_location)
+    : record.workLocation;
+
   const breakHours = await getBreakHours(employee_id, attendanceDate);
   const rawHours = computeWorkedHours(record.checkIn, now);
   const workedHours = rawHours === null ? null : Math.max(0, rawHours - breakHours);
 
-  // Overtime: hours worked beyond the schedule's planned hours for that day.
-  const jsDayOut = new Date(attendanceDate).getDay(); // 0 = Sun ... 6 = Sat
-  const dayLine = record.employee.workingSchedule?.lines?.find((l) => l.dayOfWeek === jsDayOut);
-  const scheduledHours = dayLine
-    ? Math.max(0, (dayLine.endMinutes - dayLine.startMinutes - dayLine.breakMinutes) / 60)
-    : 0;
-  const overtimeHours =
-    workedHours === null ? 0 : Math.max(0, workedHours - scheduledHours);
+  const overtimeHours = await computeScheduleOvertimeHours(
+    employee_id,
+    attendanceDate,
+    workedHours,
+    record.employee.workingSchedule?.lines || []
+  );
+
+  const nextStatus =
+    record.status === 'LATE'
+      ? 'LATE'
+      : allowedLocation === 'HOME'
+      ? 'WORK_FROM_HOME'
+      : 'PRESENT';
 
   const updated = await prisma.attendance.update({
     where: { id: record.id },
@@ -292,7 +370,9 @@ export async function checkOut({ employee_id, check_out_time }) {
       checkOut: now,
       workedHours,
       overtimeHours,
-      status: 'PRESENT',
+      status: nextStatus,
+      ...(work_location ? { workLocation: allowedLocation } : {}),
+      ...(work_location_note !== undefined ? { workLocationNote: work_location_note } : {}),
     },
     include: {
       employee: {
@@ -301,11 +381,28 @@ export async function checkOut({ employee_id, check_out_time }) {
     },
   });
 
+  if (work_location && work_location !== record.workLocation) {
+    await writeAudit(prisma, {
+      actorId,
+      action: 'ATTENDANCE_LOCATION_CHANGED',
+      entity: 'attendance',
+      entityId: record.id,
+      payload: {
+        employee_id,
+        work_location_from: record.workLocation,
+        work_location_to: allowedLocation,
+      },
+    });
+  }
+
   return formatAttendance(updated);
 }
 
 export async function createManualAttendance(data) {
-  const employee = await prisma.employee.findUnique({ where: { id: data.employee_id } });
+  const employee = await prisma.employee.findUnique({
+    where: { id: data.employee_id },
+    include: { workingSchedule: { include: { lines: true } } },
+  });
   if (!employee) {
     throw new AppError(404, 'NOT_FOUND', 'Employee not found');
   }
@@ -326,9 +423,16 @@ export async function createManualAttendance(data) {
 
   assertCheckoutAfterCheckin(data.check_in, data.check_out);
 
+  const allowedLocation = await assertWorkLocationAllowed(employee.organizationId, data.work_location || 'OFFICE');
   const breakHours = await getBreakHours(data.employee_id, attendanceDate);
   const rawHours = computeWorkedHours(data.check_in, data.check_out);
   const workedHours = rawHours === null ? null : Math.max(0, rawHours - breakHours);
+  const overtimeHours = await computeScheduleOvertimeHours(
+    data.employee_id,
+    attendanceDate,
+    workedHours,
+    employee.workingSchedule?.lines || []
+  );
 
   const record = await prisma.attendance.create({
     data: {
@@ -337,8 +441,14 @@ export async function createManualAttendance(data) {
       checkIn: new Date(data.check_in),
       checkOut: data.check_out ? new Date(data.check_out) : null,
       workedHours,
+      overtimeHours,
+      approvedOvertimeHours: data.approved_overtime_hours !== undefined ? data.approved_overtime_hours : null,
+      overtimeApproved: data.overtime_approved !== undefined ? Boolean(data.overtime_approved) : true,
       status: data.status || 'MANUAL_EDIT',
       source: 'HR',
+      workLocation: allowedLocation,
+      workLocationNote: data.work_location_note || null,
+      isManualOverride: true,
       note: data.note || null,
     },
     include: {
@@ -353,16 +463,38 @@ export async function createManualAttendance(data) {
     action: 'ATTENDANCE_MANUAL_CREATED',
     entity: 'attendance',
     entityId: record.id,
-    payload: { employee_id: data.employee_id, attendance_date: data.attendance_date, status: record.status },
+    payload: {
+      employee_id: data.employee_id,
+      attendance_date: data.attendance_date,
+      status: record.status,
+      work_location: allowedLocation,
+      overtime_hours: overtimeHours,
+    },
   });
 
   return formatAttendance(record);
 }
 
 export async function updateAttendance(id, data) {
-  const existing = await prisma.attendance.findUnique({ where: { id } });
+  const existing = await prisma.attendance.findUnique({
+    where: { id },
+    include: {
+      employee: {
+        include: { workingSchedule: { include: { lines: true } } },
+      },
+    },
+  });
   if (!existing) {
     throw new AppError(404, 'NOT_FOUND', 'Attendance record not found');
+  }
+
+  // Manager object-level check: MANAGER can only edit their direct reports (or self)
+  if (
+    data.actorRole === 'MANAGER' &&
+    existing.employee.managerId !== data.actorEmployeeId &&
+    existing.employeeId !== data.actorEmployeeId
+  ) {
+    throw new AppError(403, 'FORBIDDEN', 'Managers can only update attendance for their reporting team');
   }
 
   const checkIn = data.check_in !== undefined ? new Date(data.check_in) : existing.checkIn;
@@ -378,15 +510,34 @@ export async function updateAttendance(id, data) {
   const breakHours = await getBreakHours(existing.employeeId, existing.attendanceDate);
   const rawHours = computeWorkedHours(checkIn, checkOut);
   const workedHours = rawHours === null ? null : Math.max(0, rawHours - breakHours);
+  const overtimeHours = await computeScheduleOvertimeHours(
+    existing.employeeId,
+    existing.attendanceDate,
+    workedHours,
+    existing.employee?.workingSchedule?.lines || []
+  );
 
   const updateData = {
     checkIn,
     checkOut,
     workedHours,
-    status: 'MANUAL_EDIT',
+    overtimeHours,
+    status: data.status || 'MANUAL_EDIT',
+    isManualOverride: true,
   };
 
   if (data.note !== undefined) updateData.note = data.note;
+  if (data.work_location !== undefined) {
+    updateData.workLocation = await assertWorkLocationAllowed(
+      existing.employee.organizationId,
+      data.work_location
+    );
+  }
+  if (data.work_location_note !== undefined) updateData.workLocationNote = data.work_location_note;
+  if (data.overtime_approved !== undefined) updateData.overtimeApproved = Boolean(data.overtime_approved);
+  if (data.approved_overtime_hours !== undefined) {
+    updateData.approvedOvertimeHours = data.approved_overtime_hours;
+  }
 
   const updated = await prisma.attendance.update({
     where: { id },
@@ -400,10 +551,19 @@ export async function updateAttendance(id, data) {
 
   await writeAudit(prisma, {
     actorId: data.actorId,
-    action: 'ATTENDANCE_MANUAL_EDITED',
+    action:
+      data.work_location !== undefined && data.work_location !== existing.workLocation
+        ? 'ATTENDANCE_LOCATION_CHANGED'
+        : 'ATTENDANCE_MANUAL_EDITED',
     entity: 'attendance',
     entityId: id,
-    payload: { employee_id: existing.employeeId, status: 'MANUAL_EDIT' },
+    payload: {
+      employee_id: existing.employeeId,
+      status: updateData.status,
+      work_location_from: existing.workLocation,
+      work_location_to: updated.workLocation,
+      overtime_hours: overtimeHours,
+    },
   });
 
   return formatAttendance(updated);
@@ -420,8 +580,10 @@ export async function getAttendanceMatrix({
   department_id,
   designation_id,
   status,
+  work_location,
   search,
   organization_id,
+  manager_employee_id,
 } = {}) {
   // 1. Resolve date range (default: first to last day of current month in IST)
   const now = new Date();
@@ -495,6 +657,9 @@ export async function getAttendanceMatrix({
   // 3. Fetch employees
   const empWhere = {};
   if (employee_id) empWhere.id = employee_id;
+  if (manager_employee_id) {
+    empWhere.OR = [{ id: manager_employee_id }, { managerId: manager_employee_id }];
+  }
   if (department_id) empWhere.departmentId = department_id;
   if (designation_id) empWhere.jobId = designation_id;
   if (status) {
@@ -503,10 +668,15 @@ export async function getAttendanceMatrix({
     empWhere.status = { not: 'TERMINATED' };
   }
   if (search) {
-    empWhere.OR = [
-      { firstName: { contains: search, mode: 'insensitive' } },
-      { lastName: { contains: search, mode: 'insensitive' } },
-      { employeeCode: { contains: search, mode: 'insensitive' } },
+    empWhere.AND = [
+      ...(empWhere.AND || []),
+      {
+        OR: [
+          { firstName: { contains: search, mode: 'insensitive' } },
+          { lastName: { contains: search, mode: 'insensitive' } },
+          { employeeCode: { contains: search, mode: 'insensitive' } },
+        ],
+      },
     ];
   }
 
@@ -677,6 +847,11 @@ export async function getAttendanceMatrix({
           indicator = 'OT';
           label = `Overtime (${overtimeHours}h)`;
           rowPresentDays += 1;
+        } else if (att.workLocation === 'HOME') {
+          indicator = 'WFH';
+          label = 'Work From Home';
+          rowWfhDays += 1;
+          rowPresentDays += 1;
         } else {
           indicator = 'P';
           label = 'Present';
@@ -716,6 +891,7 @@ export async function getAttendanceMatrix({
       }
 
       cells.push({
+        attendanceId: att?.id || null,
         date: dateStr,
         dayOfWeek,
         dayOfWeekName,
@@ -725,7 +901,17 @@ export async function getAttendanceMatrix({
         checkOut: checkOutTime,
         workedHours,
         overtimeHours,
+        approvedOvertimeHours: att ? Number(att.approvedOvertimeHours ?? att.overtimeHours ?? 0) : 0,
+        overtimeApproved: att ? att.overtimeApproved !== false : true,
         lateMinutes,
+        source: att?.source || null,
+        isManualOverride: Boolean(att?.isManualOverride),
+        workLocation: att ? (att.workLocation || 'OFFICE') : null,
+        workLocationNote: att?.workLocationNote || null,
+        matchesLocationFilter:
+          !work_location ||
+          work_location === 'ALL' ||
+          (att && (att.workLocation || 'OFFICE') === String(work_location).toUpperCase()),
         remarks,
       });
     }
@@ -800,5 +986,123 @@ export async function getAttendanceMatrix({
       totalEmployees: employees.length,
       totalDates: dates.length,
     },
+  };
+}
+
+export async function getAttendanceReport({
+  period_type = 'monthly',
+  start_date,
+  end_date,
+  work_location,
+  department_id,
+  organization_id,
+  manager_employee_id,
+} = {}) {
+  const now = new Date();
+  let rangeStart;
+  let rangeEnd;
+
+  if (start_date && end_date) {
+    rangeStart = getBusinessAttendanceDate(start_date);
+    rangeEnd = getBusinessAttendanceDate(end_date);
+  } else if (period_type === 'daily') {
+    rangeStart = getBusinessAttendanceDate(now);
+    rangeEnd = rangeStart;
+  } else if (period_type === 'weekly') {
+    const endD = getBusinessAttendanceDate(now);
+    const startD = new Date(endD);
+    startD.setUTCDate(startD.getUTCDate() - 6);
+    rangeStart = startD;
+    rangeEnd = endD;
+  } else {
+    rangeStart = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1));
+    rangeEnd = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 0));
+  }
+
+  const where = {
+    attendanceDate: { gte: rangeStart, lte: rangeEnd },
+  };
+  if (work_location && work_location !== 'ALL') {
+    where.workLocation = String(work_location).toUpperCase();
+  }
+  const empFilter = {};
+  if (organization_id) empFilter.organizationId = organization_id;
+  if (department_id && department_id !== 'ALL') empFilter.departmentId = department_id;
+  if (manager_employee_id) {
+    empFilter.OR = [{ id: manager_employee_id }, { managerId: manager_employee_id }];
+  }
+  if (Object.keys(empFilter).length > 0) {
+    where.employee = empFilter;
+  }
+
+  const records = await prisma.attendance.findMany({
+    where,
+    include: {
+      employee: {
+        select: {
+          id: true,
+          employeeCode: true,
+          firstName: true,
+          lastName: true,
+          department: { select: { id: true, name: true } },
+        },
+      },
+    },
+    orderBy: [{ attendanceDate: 'desc' }, { createdAt: 'desc' }],
+  });
+
+  const locationBreakdown = { OFFICE: 0, HOME: 0, CLIENT: 0, OTHER: 0, REMOTE: 0 };
+  const sourceBreakdown = { SELF: 0, HR: 0, AUTO: 0 };
+  const byBucketMap = new Map();
+  let totalWorkedHours = 0;
+  let totalOvertimeHours = 0;
+
+  for (const r of records) {
+    const loc = (r.workLocation || 'OFFICE').toUpperCase();
+    locationBreakdown[loc] = (locationBreakdown[loc] || 0) + 1;
+    const src = r.source || 'SELF';
+    sourceBreakdown[src] = (sourceBreakdown[src] || 0) + 1;
+
+    const worked = Number(r.workedHours || 0);
+    const ot = Number(r.overtimeHours || 0);
+    totalWorkedHours += worked;
+    totalOvertimeHours += ot;
+
+    const dateStr = r.attendanceDate.toISOString().slice(0, 10);
+    if (!byBucketMap.has(dateStr)) {
+      byBucketMap.set(dateStr, {
+        date: dateStr,
+        total: 0,
+        OFFICE: 0,
+        HOME: 0,
+        CLIENT: 0,
+        OTHER: 0,
+        worked_hours: 0,
+        overtime_hours: 0,
+      });
+    }
+    const bucket = byBucketMap.get(dateStr);
+    bucket.total += 1;
+    if (loc === 'HOME') bucket.HOME += 1;
+    else if (loc === 'CLIENT') bucket.CLIENT += 1;
+    else if (loc === 'OTHER' || loc === 'REMOTE') bucket.OTHER += 1;
+    else bucket.OFFICE += 1;
+    bucket.worked_hours = Number((bucket.worked_hours + worked).toFixed(2));
+    bucket.overtime_hours = Number((bucket.overtime_hours + ot).toFixed(2));
+  }
+
+  return {
+    period_type,
+    start_date: rangeStart.toISOString().slice(0, 10),
+    end_date: rangeEnd.toISOString().slice(0, 10),
+    totals: {
+      records: records.length,
+      worked_hours: Number(totalWorkedHours.toFixed(2)),
+      overtime_hours: Number(totalOvertimeHours.toFixed(2)),
+      location_breakdown: locationBreakdown,
+      source_breakdown: sourceBreakdown,
+    },
+    timeline: Array.from(byBucketMap.values()).sort((a, b) => a.date.localeCompare(b.date)),
+    records: records.slice(0, 200).map(formatAttendance),
   };
 }

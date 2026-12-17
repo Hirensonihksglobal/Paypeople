@@ -23,6 +23,10 @@ import {
   Lock,
   Eye,
   EyeOff,
+  Award,
+  BookOpen,
+  UserCheck,
+  History,
 } from 'lucide-react';
 import { api } from '../../../lib/api.js';
 import { useModules } from '../../../hooks/useModules.js';
@@ -30,6 +34,9 @@ import Skeleton from '../../../components/ui/Skeleton.jsx';
 import EmptyState from '../../../components/ui/EmptyState.jsx';
 import { useToast } from '../../../components/ui/ToastContext.jsx';
 import { setUser } from '../../../store/slices/authSlice.js';
+import EmployeeDocumentsTab from '../components/EmployeeDocumentsTab.jsx';
+import EmployeeReferencesTab from '../components/EmployeeReferencesTab.jsx';
+import EmployeePayslipsTab from '../components/EmployeePayslipsTab.jsx';
 import './EmployeeProfilePage.scss';
 
 function ChangePasswordCard() {
@@ -249,6 +256,9 @@ export default function EmployeeProfilePage() {
   const isContractsEnabled = isModuleEnabled('contracts');
   const isDocumentsEnabled = isModuleEnabled('documents');
   const isCelebrationsEnabled = isModuleEnabled('celebrations');
+  const { isHrmsEnabled } = useModules();
+  const isPerformanceEnabled = isModuleEnabled('performance') && isHrmsEnabled('performanceReviewEnabled');
+  const isPoliciesEnabled = isModuleEnabled('policies') && isHrmsEnabled('companyPoliciesEnabled');
 
   // Determine target employee ID
   const targetId = paramId || currentUser?.employee_id;
@@ -300,6 +310,11 @@ export default function EmployeeProfilePage() {
     manager_id: '',
     working_schedule_id: '',
     hire_date: '',
+    pan_number: '',
+    work_branch: '',
+    probation_end_date: '',
+    notice_period_start_date: '',
+    notice_period_end_date: '',
   });
 
   const isAdmin = currentUser?.role === 'ADMIN' || currentUser?.role === 'HR_MANAGER';
@@ -446,6 +461,13 @@ export default function EmployeeProfilePage() {
           address: data.address || '',
           hireDate: data.hire_date ? data.hire_date.slice(0, 10) : '',
           hireDateFormatted: formatDate(data.hire_date),
+          yearsOfService: data.years_of_service || '—',
+          panNumber: data.pan_number || '',
+          workBranch: data.work_branch || '',
+          probationEndDate: data.probation_end_date ? data.probation_end_date.slice(0, 10) : '',
+          probationEndDateFormatted: formatDate(data.probation_end_date),
+          noticePeriodStartDate: data.notice_period_start_date ? data.notice_period_start_date.slice(0, 10) : '',
+          noticePeriodEndDate: data.notice_period_end_date ? data.notice_period_end_date.slice(0, 10) : '',
           contractType: data.active_contract?.contract_type
             ? data.active_contract.contract_type.replace('_', ' ')
             : '—',
@@ -526,6 +548,11 @@ export default function EmployeeProfilePage() {
       manager_id: employee.managerId || '',
       working_schedule_id: employee.workingScheduleId || '',
       hire_date: employee.hireDate || '',
+      pan_number: employee.panNumber || '',
+      work_branch: employee.workBranch || '',
+      probation_end_date: employee.probationEndDate || '',
+      notice_period_start_date: employee.noticePeriodStartDate || '',
+      notice_period_end_date: employee.noticePeriodEndDate || '',
     });
     setModalError('');
     setModalTab('personal');
@@ -592,6 +619,11 @@ export default function EmployeeProfilePage() {
         if (formData.manager_id) payload.manager_id = formData.manager_id;
         if (formData.working_schedule_id) payload.working_schedule_id = formData.working_schedule_id;
         if (formData.hire_date) payload.hire_date = formData.hire_date;
+        payload.pan_number = formData.pan_number?.trim().toUpperCase() || null;
+        payload.work_branch = formData.work_branch?.trim() || null;
+        payload.probation_end_date = formData.probation_end_date || null;
+        payload.notice_period_start_date = formData.notice_period_start_date || null;
+        payload.notice_period_end_date = formData.notice_period_end_date || null;
       }
 
       const res = await api.patch(`/employees/${targetId}`, payload);
@@ -916,8 +948,14 @@ export default function EmployeeProfilePage() {
 
               <div className="emp-profile__quick-badge">
                 <Calendar size={14} />
-                <span>Joined {hireDateFormatted}</span>
+                <span>Joined {hireDateFormatted} &bull; {employee.yearsOfService}</span>
               </div>
+              {employee.workBranch && (
+                <div className="emp-profile__quick-badge">
+                  <Building2 size={14} />
+                  <span>{employee.workBranch}</span>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -999,9 +1037,47 @@ export default function EmployeeProfilePage() {
           onClick={() => setActiveTab('contracts')}
         >
           <FileText size={15} />
-          <span>Contracts &amp; Documents</span>
+          <span>Documents &amp; Contracts</span>
         </button>
         )}
+
+        {isAdmin && (
+        <button
+          className={`emp-profile__tab-btn ${activeTab === 'references' ? 'emp-profile__tab-btn--active' : ''}`}
+          onClick={() => setActiveTab('references')}
+        >
+          <UserCheck size={15} />
+          <span>References</span>
+        </button>
+        )}
+
+        {isPerformanceEnabled && (
+        <button
+          className={`emp-profile__tab-btn ${activeTab === 'performance' ? 'emp-profile__tab-btn--active' : ''}`}
+          onClick={() => setActiveTab('performance')}
+        >
+          <Award size={15} />
+          <span>Performance Reviews</span>
+        </button>
+        )}
+
+        {isPoliciesEnabled && (
+        <button
+          className={`emp-profile__tab-btn ${activeTab === 'policies' ? 'emp-profile__tab-btn--active' : ''}`}
+          onClick={() => setActiveTab('policies')}
+        >
+          <BookOpen size={15} />
+          <span>Company Policies</span>
+        </button>
+        )}
+
+        <button
+          className={`emp-profile__tab-btn ${activeTab === 'history' ? 'emp-profile__tab-btn--active' : ''}`}
+          onClick={() => setActiveTab('history')}
+        >
+          <History size={15} />
+          <span>Employment History</span>
+        </button>
 
         <button
           className={`emp-profile__tab-btn ${activeTab === 'security' ? 'emp-profile__tab-btn--active' : ''}`}
@@ -1155,8 +1231,24 @@ export default function EmployeeProfilePage() {
                   <p>{hireDateFormatted}</p>
                 </div>
                 <div className="emp-profile__data-item">
+                  <label>Years of Service</label>
+                  <p><strong style={{ color: '#047857' }}>{employee.yearsOfService}</strong></p>
+                </div>
+                <div className="emp-profile__data-item">
                   <label>Employee Code</label>
                   <p className="emp-profile__mono-val">{code}</p>
+                </div>
+                <div className="emp-profile__data-item">
+                  <label>PAN / Tax ID</label>
+                  <p className="emp-profile__mono-val">{employee.panNumber || '—'}</p>
+                </div>
+                <div className="emp-profile__data-item">
+                  <label>Branch / Work Location</label>
+                  <p>{employee.workBranch || '—'}</p>
+                </div>
+                <div className="emp-profile__data-item">
+                  <label>Probation End Date</label>
+                  <p>{employee.probationEndDateFormatted || '—'}</p>
                 </div>
               </div>
             </div>
@@ -1341,6 +1433,10 @@ export default function EmployeeProfilePage() {
                 </p>
               </div>
             )}
+
+            <div style={{ marginTop: '20px' }}>
+              <EmployeePayslipsTab employeeId={employee.id} isSelf={isSelf && !isAdmin} />
+            </div>
           </div>
         )}
 
@@ -1516,6 +1612,83 @@ export default function EmployeeProfilePage() {
               ) : (
                 <p style={{ color: '#64748b', padding: '16px' }}>No contracts found for this employee.</p>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* Tab 5b: Documents & Contracts Upload / Versioning */}
+        {activeTab === 'contracts' && (isContractsEnabled || isDocumentsEnabled) && (
+          <EmployeeDocumentsTab employeeId={employee.id} isAdminOrHr={isAdmin} />
+        )}
+
+        {/* Tab 6: HR References */}
+        {activeTab === 'references' && isAdmin && (
+          <EmployeeReferencesTab employeeId={employee.id} />
+        )}
+
+        {/* Tab 7: Performance Reviews Shortcut */}
+        {activeTab === 'performance' && isPerformanceEnabled && (
+          <div className="emp-profile__card" style={{ padding: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+              <div>
+                <h3 className="emp-profile__card-title">Performance Reviews &amp; Appraisals</h3>
+                <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#64748b' }}>
+                  Manage self-assessments, manager ratings, and historical appraisal cycles for {name}.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="emp-profile__doc-action-btn"
+                style={{ background: '#2357fe', color: '#fff', borderColor: '#2357fe', fontWeight: 600 }}
+                onClick={() => navigate('/performance')}
+              >
+                Open Performance Reviews →
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Tab 8: Company Policies Shortcut */}
+        {activeTab === 'policies' && isPoliciesEnabled && (
+          <div className="emp-profile__card" style={{ padding: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+              <div>
+                <h3 className="emp-profile__card-title">Company Policies &amp; Acknowledgements</h3>
+                <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#64748b' }}>
+                  Read published HR, WFH, and workplace policies, download PDFs, and track acknowledgements.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="emp-profile__doc-action-btn"
+                style={{ background: '#2357fe', color: '#fff', borderColor: '#2357fe', fontWeight: 600 }}
+                onClick={() => navigate('/policies')}
+              >
+                Open Company Policies →
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Tab 9: Employment History */}
+        {activeTab === 'history' && (
+          <div className="emp-profile__card" style={{ padding: '24px' }}>
+            <h3 className="emp-profile__card-title" style={{ marginBottom: '14px' }}>Employment &amp; Contract Timeline</h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={{ borderLeft: '3px solid #10b981', paddingLeft: '12px' }}>
+                <strong style={{ fontSize: '13.5px', color: '#0f172a' }}>Joined Organisation ({hireDateFormatted})</strong>
+                <div style={{ fontSize: '12.5px', color: '#64748b' }}>
+                  Service Duration: <strong>{employee.yearsOfService}</strong> &bull; Current Status: {status}
+                </div>
+              </div>
+              {(contracts || []).map((c) => (
+                <div key={c.id} style={{ borderLeft: `3px solid ${c.status === 'ACTIVE' ? '#2357fe' : '#94a3b8'}`, paddingLeft: '12px' }}>
+                  <strong style={{ fontSize: '13.5px', color: '#0f172a' }}>{c.title}</strong>
+                  <div style={{ fontSize: '12.5px', color: '#64748b' }}>
+                    {c.startDate} → {c.endDate} &bull; {c.wage}/mo &bull; Status: {c.status}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         )}
@@ -1844,13 +2017,63 @@ export default function EmployeeProfilePage() {
                       </div>
                     </div>
 
-                    <div className="emp-modal__field">
-                      <label>Date of Joining</label>
-                      <input
-                        type="date"
-                        value={formData.hire_date}
-                        onChange={(e) => setFormData({ ...formData, hire_date: e.target.value })}
-                      />
+                    <div className="emp-modal__row">
+                      <div className="emp-modal__field">
+                        <label>Date of Joining</label>
+                        <input
+                          type="date"
+                          value={formData.hire_date}
+                          onChange={(e) => setFormData({ ...formData, hire_date: e.target.value })}
+                        />
+                      </div>
+                      <div className="emp-modal__field">
+                        <label>Branch / Work Location</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Bengaluru HQ"
+                          value={formData.work_branch || ''}
+                          onChange={(e) => setFormData({ ...formData, work_branch: e.target.value })}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="emp-modal__row">
+                      <div className="emp-modal__field">
+                        <label>PAN / Tax ID</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. ABCDE1234F"
+                          value={formData.pan_number || ''}
+                          onChange={(e) => setFormData({ ...formData, pan_number: e.target.value.toUpperCase() })}
+                        />
+                      </div>
+                      <div className="emp-modal__field">
+                        <label>Probation End Date</label>
+                        <input
+                          type="date"
+                          value={formData.probation_end_date || ''}
+                          onChange={(e) => setFormData({ ...formData, probation_end_date: e.target.value })}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="emp-modal__row">
+                      <div className="emp-modal__field">
+                        <label>Notice Period Start</label>
+                        <input
+                          type="date"
+                          value={formData.notice_period_start_date || ''}
+                          onChange={(e) => setFormData({ ...formData, notice_period_start_date: e.target.value })}
+                        />
+                      </div>
+                      <div className="emp-modal__field">
+                        <label>Notice Period End</label>
+                        <input
+                          type="date"
+                          value={formData.notice_period_end_date || ''}
+                          onChange={(e) => setFormData({ ...formData, notice_period_end_date: e.target.value })}
+                        />
+                      </div>
                     </div>
                   </div>
                 )}
