@@ -125,6 +125,7 @@ async function archivePreviousActiveContracts(
 }
 
 export async function listContracts({
+  organization_id,
   employee_id,
   status,
   department_id,
@@ -134,6 +135,9 @@ export async function listContracts({
   limit = 20,
 } = {}) {
   const where = {};
+  if (organization_id) {
+    where.organizationId = organization_id;
+  }
 
   if (employee_id && employee_id !== 'ALL' && employee_id !== 'all') {
     where.employeeId = employee_id;
@@ -231,9 +235,9 @@ export async function listContracts({
   };
 }
 
-export async function getContractById(id) {
-  const contract = await prisma.contract.findUnique({
-    where: { id },
+export async function getContractById(id, organizationId = null) {
+  const contract = await prisma.contract.findFirst({
+    where: { id, ...(organizationId ? { organizationId } : {}) },
     include: {
       employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
       department: { select: { id: true, name: true } },
@@ -251,7 +255,10 @@ export async function getContractById(id) {
 }
 
 export async function createContract(data, actorId) {
-  const employee = await prisma.employee.findUnique({ where: { id: data.employee_id } });
+  const orgId = data.organization_id || null;
+  const employee = await prisma.employee.findFirst({
+    where: { id: data.employee_id, ...(orgId ? { organizationId: orgId } : {}) },
+  });
   if (!employee) {
     throw new AppError(404, 'NOT_FOUND', 'Employee not found');
   }
@@ -260,7 +267,6 @@ export async function createContract(data, actorId) {
 
   const status = data.status || 'DRAFT';
   if (status === 'ACTIVE') {
-    // A contract that is already fully in the past cannot be "active".
     if (data.end_date && new Date(data.end_date) < new Date()) {
       throw new AppError(400, 'VALIDATION_ERROR', 'Cannot create an ACTIVE contract whose period already ended');
     }
@@ -269,6 +275,7 @@ export async function createContract(data, actorId) {
 
   const contract = await prisma.contract.create({
     data: {
+      organizationId: employee.organizationId || orgId,
       employeeId: data.employee_id,
       reference: data.reference,
       startDate: new Date(data.start_date),
@@ -321,8 +328,10 @@ function assertAllowedContractTransition(currentStatus, targetStatus) {
   }
 }
 
-export async function updateContract(id, data, actorId) {
-  const existing = await prisma.contract.findUnique({ where: { id } });
+export async function updateContract(id, data, actorId, organizationId = null) {
+  const existing = await prisma.contract.findFirst({
+    where: { id, ...(organizationId ? { organizationId } : {}) },
+  });
   if (!existing) {
     throw new AppError(404, 'NOT_FOUND', 'Contract not found');
   }
@@ -377,9 +386,11 @@ export async function updateContract(id, data, actorId) {
   return formatContract(updated);
 }
 
-export async function updateContractStatus(id, { status }, actorId) {
-  const existing = await prisma.contract.findUnique({ where: { id } });
-  if (!existing) {
+export async function updateContractStatus(id, { status }, actorId, organizationId = null) {
+  const existing = await prisma.contract.findUnique({
+    where: { id },
+  });
+  if (!existing || (organizationId && existing.organizationId !== organizationId)) {
     throw new AppError(404, 'NOT_FOUND', 'Contract not found');
   }
 
@@ -412,10 +423,10 @@ export async function updateContractStatus(id, { status }, actorId) {
   return formatContract(updated);
 }
 
-export async function deleteContract(id, actorId) {
+export async function deleteContract(id, actorId, organizationId = null) {
   return await prisma.$transaction(async (tx) => {
-    const existing = await tx.contract.findUnique({
-      where: { id },
+    const existing = await tx.contract.findFirst({
+      where: { id, ...(organizationId ? { organizationId } : {}) },
       include: {
         employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
         payslips: { select: { id: true, status: true } },
@@ -465,10 +476,10 @@ export async function deleteContract(id, actorId) {
   });
 }
 
-export async function activateContractNow(id, actorId) {
+export async function activateContractNow(id, actorId, organizationId = null) {
   return await prisma.$transaction(async (tx) => {
-    const existing = await tx.contract.findUnique({
-      where: { id },
+    const existing = await tx.contract.findFirst({
+      where: { id, ...(organizationId ? { organizationId } : {}) },
       include: {
         employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
       },

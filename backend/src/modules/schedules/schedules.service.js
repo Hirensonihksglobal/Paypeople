@@ -1,7 +1,5 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../../shared/prisma.js';
 import { AppError } from '../../shared/errors.js';
-
-const prisma = new PrismaClient();
 
 export function calculateWeeklyHours(lines = []) {
   let totalMinutes = 0;
@@ -40,8 +38,11 @@ const formatSchedule = (s) => ({
   updated_at: s.updatedAt,
 });
 
-export async function listSchedules({ search, page = 1, limit = 50 } = {}) {
+export async function listSchedules({ search, page = 1, limit = 50, organization_id = null } = {}) {
   const where = {};
+  if (organization_id) {
+    where.organizationId = organization_id;
+  }
   if (search) {
     where.name = { contains: search, mode: 'insensitive' };
   }
@@ -85,9 +86,9 @@ export async function listSchedules({ search, page = 1, limit = 50 } = {}) {
   };
 }
 
-export async function getScheduleById(id) {
-  const schedule = await prisma.workingSchedule.findUnique({
-    where: { id },
+export async function getScheduleById(id, organizationId = null) {
+  const schedule = await prisma.workingSchedule.findFirst({
+    where: { id, ...(organizationId ? { organizationId } : {}) },
     include: {
       lines: { orderBy: { dayOfWeek: 'asc' } },
       _count: { select: { employees: true } },
@@ -112,8 +113,9 @@ export async function getScheduleById(id) {
 }
 
 export async function createSchedule(data) {
-  const existing = await prisma.workingSchedule.findUnique({
-    where: { name: data.name },
+  const orgId = data.organization_id || null;
+  const existing = await prisma.workingSchedule.findFirst({
+    where: { name: data.name, ...(orgId ? { organizationId: orgId } : {}) },
   });
   if (existing) {
     throw new AppError(409, 'DUPLICATE', 'Working schedule with this name already exists');
@@ -124,6 +126,7 @@ export async function createSchedule(data) {
 
   const schedule = await prisma.workingSchedule.create({
     data: {
+      organizationId: orgId,
       name: data.name,
       scheduleType: data.schedule_type || 'FULL_TIME',
       weeklyHours,
@@ -154,14 +157,22 @@ export async function createSchedule(data) {
   return formatSchedule(schedule);
 }
 
-export async function updateSchedule(id, data) {
-  const schedule = await prisma.workingSchedule.findUnique({ where: { id } });
+export async function updateSchedule(id, data, organizationId = null) {
+  const schedule = await prisma.workingSchedule.findFirst({
+    where: { id, ...(organizationId ? { organizationId } : {}) },
+  });
   if (!schedule) {
     throw new AppError(404, 'NOT_FOUND', 'Working schedule not found');
   }
 
   if (data.name && data.name !== schedule.name) {
-    const existing = await prisma.workingSchedule.findUnique({ where: { name: data.name } });
+    const existing = await prisma.workingSchedule.findFirst({
+      where: {
+        name: data.name,
+        ...(schedule.organizationId ? { organizationId: schedule.organizationId } : {}),
+        id: { not: id },
+      },
+    });
     if (existing) throw new AppError(409, 'DUPLICATE', 'Working schedule name already exists');
   }
 
@@ -209,17 +220,19 @@ export async function updateSchedule(id, data) {
   });
 }
 
-export async function assignEmployeesToSchedule(scheduleId, employeeIds = []) {
-  const schedule = await prisma.workingSchedule.findUnique({ where: { id: scheduleId } });
+export async function assignEmployeesToSchedule(scheduleId, employeeIds = [], organizationId = null) {
+  const schedule = await prisma.workingSchedule.findFirst({
+    where: { id: scheduleId, ...(organizationId ? { organizationId } : {}) },
+  });
   if (!schedule) {
     throw new AppError(404, 'NOT_FOUND', 'Working schedule not found');
   }
 
   await prisma.$transaction(async (tx) => {
-    // 1. Remove schedule assignment for employees currently assigned to this schedule but not in employeeIds
     await tx.employee.updateMany({
       where: {
         workingScheduleId: scheduleId,
+        ...(organizationId ? { organizationId } : {}),
         id: { notIn: employeeIds },
       },
       data: {
@@ -227,11 +240,11 @@ export async function assignEmployeesToSchedule(scheduleId, employeeIds = []) {
       },
     });
 
-    // 2. Assign selected employees to this schedule
     if (employeeIds.length > 0) {
       await tx.employee.updateMany({
         where: {
           id: { in: employeeIds },
+          ...(organizationId ? { organizationId } : {}),
         },
         data: {
           workingScheduleId: scheduleId,
@@ -240,12 +253,12 @@ export async function assignEmployeesToSchedule(scheduleId, employeeIds = []) {
     }
   });
 
-  return getScheduleById(scheduleId);
+  return getScheduleById(scheduleId, organizationId);
 }
 
-export async function deleteSchedule(id) {
-  const schedule = await prisma.workingSchedule.findUnique({
-    where: { id },
+export async function deleteSchedule(id, organizationId = null) {
+  const schedule = await prisma.workingSchedule.findFirst({
+    where: { id, ...(organizationId ? { organizationId } : {}) },
     include: { _count: { select: { employees: true, contracts: true } } },
   });
 

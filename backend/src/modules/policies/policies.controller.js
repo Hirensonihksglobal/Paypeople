@@ -58,7 +58,7 @@ export async function acknowledgePolicy(req, res, next) {
 
 export async function getAcknowledgements(req, res, next) {
   try {
-    const report = await policyService.getPolicyAcknowledgements(req.params.id);
+    const report = await policyService.getPolicyAcknowledgements(req.params.id, req.user);
     return res.status(200).json({ success: true, data: report });
   } catch (err) {
     next(err);

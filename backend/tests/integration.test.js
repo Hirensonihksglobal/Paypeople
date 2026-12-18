@@ -13,13 +13,28 @@ const { default: app } = await import('../src/app.js');
 const { prisma } = await import('../src/shared/prisma.js');
 const bcrypt = (await import('bcryptjs')).default;
 
+const DEFAULT_TEST_ORG_ID = '00000000-0000-0000-0000-000000000001';
+
 async function seedBase() {
+  await prisma.organization.upsert({
+    where: { id: DEFAULT_TEST_ORG_ID },
+    update: { isActive: true },
+    create: {
+      id: DEFAULT_TEST_ORG_ID,
+      name: 'Pay365 Test Org',
+      code: 'ORG-DEFAULT',
+      slug: 'pay365-test-org',
+      isActive: true,
+    },
+  });
+
   const hash = await bcrypt.hash('Password@123', 4);
   const employees = await Promise.all([
     prisma.employee.upsert({
-      where: { employeeCode: 'T-EMP-1' },
-      update: {},
+      where: { organizationId_employeeCode: { organizationId: DEFAULT_TEST_ORG_ID, employeeCode: 'T-EMP-1' } },
+      update: { organizationId: DEFAULT_TEST_ORG_ID },
       create: {
+        organizationId: DEFAULT_TEST_ORG_ID,
         employeeCode: 'T-EMP-1',
         firstName: 'Alice',
         lastName: 'Self',
@@ -29,9 +44,10 @@ async function seedBase() {
       },
     }),
     prisma.employee.upsert({
-      where: { employeeCode: 'T-EMP-2' },
-      update: {},
+      where: { organizationId_employeeCode: { organizationId: DEFAULT_TEST_ORG_ID, employeeCode: 'T-EMP-2' } },
+      update: { organizationId: DEFAULT_TEST_ORG_ID },
       create: {
+        organizationId: DEFAULT_TEST_ORG_ID,
         employeeCode: 'T-EMP-2',
         firstName: 'Bob',
         lastName: 'Other',
@@ -45,28 +61,28 @@ async function seedBase() {
   const users = {
     admin: await prisma.user.upsert({
       where: { email: 't-admin@test.dev' },
-      update: {},
-      create: { email: 't-admin@test.dev', passwordHash: hash, fullName: 'A', role: 'ADMIN' },
+      update: { organizationId: DEFAULT_TEST_ORG_ID },
+      create: { email: 't-admin@test.dev', passwordHash: hash, fullName: 'A', role: 'ADMIN', organizationId: DEFAULT_TEST_ORG_ID },
     }),
     hr: await prisma.user.upsert({
       where: { email: 't-hr@test.dev' },
-      update: {},
-      create: { email: 't-hr@test.dev', passwordHash: hash, fullName: 'H', role: 'HR_MANAGER' },
+      update: { organizationId: DEFAULT_TEST_ORG_ID },
+      create: { email: 't-hr@test.dev', passwordHash: hash, fullName: 'H', role: 'HR_MANAGER', organizationId: DEFAULT_TEST_ORG_ID },
     }),
     payrollUser: await prisma.user.upsert({
       where: { email: 't-puser@test.dev' },
-      update: {},
-      create: { email: 't-puser@test.dev', passwordHash: hash, fullName: 'P', role: 'HR_PAYROLL_USER' },
+      update: { organizationId: DEFAULT_TEST_ORG_ID },
+      create: { email: 't-puser@test.dev', passwordHash: hash, fullName: 'P', role: 'HR_PAYROLL_USER', organizationId: DEFAULT_TEST_ORG_ID },
     }),
     payrollManager: await prisma.user.upsert({
       where: { email: 't-pmgr@test.dev' },
-      update: {},
-      create: { email: 't-pmgr@test.dev', passwordHash: hash, fullName: 'M', role: 'HR_PAYROLL_MANAGER' },
+      update: { organizationId: DEFAULT_TEST_ORG_ID },
+      create: { email: 't-pmgr@test.dev', passwordHash: hash, fullName: 'M', role: 'HR_PAYROLL_MANAGER', organizationId: DEFAULT_TEST_ORG_ID },
     }),
     employee: await prisma.user.upsert({
       where: { email: 't-emp@test.dev' },
-      update: {},
-      create: { email: 't-emp@test.dev', passwordHash: hash, fullName: 'E', role: 'EMPLOYEE', employeeId: employees[0].id },
+      update: { organizationId: DEFAULT_TEST_ORG_ID },
+      create: { email: 't-emp@test.dev', passwordHash: hash, fullName: 'E', role: 'EMPLOYEE', employeeId: employees[0].id, organizationId: DEFAULT_TEST_ORG_ID },
     }),
   };
   return { users, employees };
@@ -157,7 +173,7 @@ describe('attendance object-level authorization (A-01)', () => {
   });
 
   it("employee cannot check in for another employee (TEST 1)", async () => {
-    const other = await prisma.employee.findUnique({ where: { employeeCode: 'T-EMP-2' } });
+    const other = await prisma.employee.findFirst({ where: { organizationId: DEFAULT_TEST_ORG_ID, employeeCode: 'T-EMP-2' } });
     const res = await request(app)
       .post('/api/v1/attendance/check-in')
       .set('Cookie', employeeCookie)
@@ -170,7 +186,7 @@ describe('attendance object-level authorization (A-01)', () => {
   });
 
   it("employee cannot check out for another employee (TEST 2)", async () => {
-    const other = await prisma.employee.findUnique({ where: { employeeCode: 'T-EMP-2' } });
+    const other = await prisma.employee.findFirst({ where: { organizationId: DEFAULT_TEST_ORG_ID, employeeCode: 'T-EMP-2' } });
     const res = await request(app)
       .post('/api/v1/attendance/check-out')
       .set('Cookie', employeeCookie)
@@ -191,7 +207,7 @@ describe('attendance time integrity (A-06)', () => {
   it("rejects check_out <= check_in (TEST 8)", async () => {
     const hr = await loginAs('t-hr@test.dev');
     const hrCookie = hr.headers['set-cookie'].map((c) => c.split(';')[0]).join('; ');
-    const emp = await prisma.employee.findUnique({ where: { employeeCode: 'T-EMP-2' } });
+    const emp = await prisma.employee.findFirst({ where: { organizationId: DEFAULT_TEST_ORG_ID, employeeCode: 'T-EMP-2' } });
     const res = await request(app)
       .post('/api/v1/attendance')
       .set('Cookie', hrCookie)
@@ -218,14 +234,15 @@ describe('time off (A-02/A-03/A-04)', () => {
     ctx.hrCookie = hrCookie;
 
     const type = await prisma.timeOffType.create({
-      data: { name: 'QA Casual', code: 'QCL', unit: 'DAYS', requiresAllocation: true, allowsRequest: true },
+      data: { organizationId: DEFAULT_TEST_ORG_ID, name: 'QA Casual', code: 'QCL', unit: 'DAYS', requiresAllocation: true, allowsRequest: true },
     });
     typeId = type.id;
     ctx.typeId = typeId;
 
-    const emp = await prisma.employee.findUnique({ where: { employeeCode: 'T-EMP-1' } });
+    const emp = await prisma.employee.findFirst({ where: { organizationId: DEFAULT_TEST_ORG_ID, employeeCode: 'T-EMP-1' } });
     await prisma.timeOffAllocation.create({
       data: {
+        organizationId: DEFAULT_TEST_ORG_ID,
         employeeId: emp.id,
         typeId,
         validFrom: new Date('2026-10-01'),
@@ -248,7 +265,7 @@ describe('time off (A-02/A-03/A-04)', () => {
   });
 
   it("rejects an inverted allocation range with 400 (TEST 7)", async () => {
-    const emp = await prisma.employee.findUnique({ where: { employeeCode: 'T-EMP-2' } });
+    const emp = await prisma.employee.findFirst({ where: { organizationId: DEFAULT_TEST_ORG_ID, employeeCode: 'T-EMP-2' } });
     const res = await request(app)
       .post('/api/v1/time-off/allocations')
       .set('Cookie', hrCookie)
@@ -314,9 +331,10 @@ describe('time off (A-02/A-03/A-04)', () => {
     // Remaining is 5. Forge a request whose computed days exceed the remaining
     // balance only if the create-time balance check can be bypassed - create a
     // second allocation then consume it, then request more than remains.
-    const emp = await prisma.employee.findUnique({ where: { employeeCode: 'T-EMP-1' } });
+    const emp = await prisma.employee.findFirst({ where: { organizationId: DEFAULT_TEST_ORG_ID, employeeCode: 'T-EMP-1' } });
     await prisma.timeOffAllocation.create({
       data: {
+        organizationId: DEFAULT_TEST_ORG_ID,
         employeeId: emp.id,
         typeId,
         validFrom: new Date('2027-01-01'),
@@ -338,7 +356,7 @@ describe('time off (A-02/A-03/A-04)', () => {
   it("blocks self-approval with 403 (TEST 6)", async () => {
     // Link the ADMIN user to T-EMP-1, then attempt to approve a T-EMP-1
     // request AS the admin user -> 403. HR (no employee link) approves fine.
-    const emp = await prisma.employee.findUnique({ where: { employeeCode: 'T-EMP-1' } });
+    const emp = await prisma.employee.findFirst({ where: { organizationId: DEFAULT_TEST_ORG_ID, employeeCode: 'T-EMP-1' } });
     const admin = await prisma.user.findUnique({ where: { email: 't-admin@test.dev' } });
     // The EMPLOYEE test user is linked to T-EMP-1 by seed; unique(employee_id)
     // allows only one link, so free it before linking the admin user.
@@ -398,7 +416,7 @@ describe('time off (A-02/A-03/A-04)', () => {
 describe('contract date integrity (A-14)', () => {
   it("rejects end_date < start_date (TEST 7-class)", async () => {
     const hr = await loginAs('t-hr@test.dev');
-    const emp = await prisma.employee.findUnique({ where: { employeeCode: 'T-EMP-1' } });
+    const emp = await prisma.employee.findFirst({ where: { organizationId: DEFAULT_TEST_ORG_ID, employeeCode: 'T-EMP-1' } });
     const res = await request(app)
       .post('/api/v1/contracts')
       .set('Cookie', hr.headers['set-cookie'].map((c) => c.split(';')[0]).join('; '))
@@ -416,7 +434,7 @@ describe('contract date integrity (A-14)', () => {
 
   it("rejects an ACTIVE contract whose period already ended", async () => {
     const hr = await loginAs('t-hr@test.dev');
-    const emp = await prisma.employee.findUnique({ where: { employeeCode: 'T-EMP-2' } });
+    const emp = await prisma.employee.findFirst({ where: { organizationId: DEFAULT_TEST_ORG_ID, employeeCode: 'T-EMP-2' } });
     const res = await request(app)
       .post('/api/v1/contracts')
       .set('Cookie', hr.headers['set-cookie'].map((c) => c.split(';')[0]).join('; '))
@@ -435,7 +453,7 @@ describe('contract date integrity (A-14)', () => {
   it("when creating a new ACTIVE contract, automatically archives previous active contract to EXPIRED so only 1 active contract exists", async () => {
     const hr = await loginAs('t-hr@test.dev');
     const hrCookie = hr.headers['set-cookie'].map((c) => c.split(';')[0]).join('; ');
-    const emp = await prisma.employee.findUnique({ where: { employeeCode: 'T-EMP-2' } });
+    const emp = await prisma.employee.findFirst({ where: { organizationId: DEFAULT_TEST_ORG_ID, employeeCode: 'T-EMP-2' } });
     const first = await request(app)
       .post('/api/v1/contracts')
       .set('Cookie', hrCookie)
@@ -488,7 +506,7 @@ describe('salary config (A-09)', () => {
       .send({ name: 'QA Default', code: 'QADEF', is_default: true });
     expect(create.status).toBe(201);
 
-    const defaults = await prisma.salaryStructure.findMany({ where: { isDefault: true } });
+    const defaults = await prisma.salaryStructure.findMany({ where: { organizationId: DEFAULT_TEST_ORG_ID, isDefault: true } });
     expect(defaults.length).toBe(1);
   });
 
@@ -507,17 +525,17 @@ describe('payrun lifecycle (A-11 regression)', () => {
   it("rejects MARK_PAID on a DRAFT payrun and full lifecycle works", async () => {
     const pm = await loginAs('t-pmgr@test.dev');
     const cookie = pm.headers['set-cookie'].map((c) => c.split(';')[0]).join('; ');
-    const emp = await prisma.employee.findUnique({ where: { employeeCode: 'T-EMP-1' } });
+    const emp = await prisma.employee.findFirst({ where: { organizationId: DEFAULT_TEST_ORG_ID, employeeCode: 'T-EMP-1' } });
 
     // Seed a structure with the contract rule set + a contract covering the period
     const structure = await prisma.salaryStructure.create({
-      data: { name: 'QA Struct', code: 'QAST' },
+      data: { organizationId: DEFAULT_TEST_ORG_ID, name: 'QA Struct', code: 'QAST' },
     });
     await prisma.salaryRule.create({
       data: { structureId: structure.id, code: 'BASIC', name: 'Basic', category: 'BASIC', sequence: 10, computationType: 'FORMULA', formula: 'wage' },
     });
     await prisma.contract.create({
-      data: { employeeId: emp.id, reference: 'QA-CTR-1', startDate: new Date('2026-11-01'), wage: 50000, contractType: 'FULL_TIME', status: 'ACTIVE' },
+      data: { organizationId: DEFAULT_TEST_ORG_ID, employeeId: emp.id, reference: 'QA-CTR-1', startDate: new Date('2026-11-01'), wage: 50000, contractType: 'FULL_TIME', status: 'ACTIVE' },
     });
 
     const create = await request(app)

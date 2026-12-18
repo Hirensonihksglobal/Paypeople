@@ -1,6 +1,7 @@
 import { AppError } from '../../shared/errors.js';
 import { prisma } from '../../shared/prisma.js';
 import { writeAudit } from '../../shared/audit.js';
+import { invalidateCachePattern } from '../../shared/redis.js';
 import { computePayrun, getEligibility } from './orchestrator.js';
 
 // The whole payrun lifecycle lives in this table.
@@ -25,30 +26,58 @@ function toPublicPayrun(payrun) {
     total_deductions: payrun.totalDeductions == null ? null : Number(payrun.totalDeductions),
     total_net: payrun.totalNet == null ? null : Number(payrun.totalNet),
     employees_count: payrun._count ? payrun._count.employees : undefined,
+    created_at: payrun.createdAt,
     computed_at: payrun.computedAt,
     validated_at: payrun.validatedAt,
     paid_at: payrun.paidAt,
   };
 }
 
-export async function listPayruns() {
+export async function listPayruns(organizationId = null) {
   const payruns = await prisma.payrun.findMany({
+    where: organizationId ? { organizationId } : undefined,
     orderBy: { createdAt: 'desc' },
-    include: { _count: { select: { employees: true, payslips: true, warnings: true } } },
+    include: {
+      structure: { select: { id: true, code: true, name: true } },
+      _count: { select: { employees: true, payslips: true, warnings: true } },
+    },
   });
   return payruns.map((payrun) => ({
     ...toPublicPayrun(payrun),
+    structure: payrun.structure || null,
     payslips_count: payrun._count?.payslips ?? 0,
     warnings_count: payrun._count?.warnings ?? 0,
   }));
 }
 
-export async function getPayrun(payrunId) {
-  const payrun = await prisma.payrun.findUnique({
-    where: { id: payrunId },
+export async function getPayrun(payrunId, organizationId = null) {
+  const payrun = await prisma.payrun.findFirst({
+    where: { id: payrunId, ...(organizationId ? { organizationId } : {}) },
     include: {
       _count: { select: { employees: true, payslips: true, warnings: true } },
-      structure: { select: { id: true, code: true, name: true } },
+      structure: {
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          rules: {
+            where: { isActive: true },
+            orderBy: [{ sequence: 'asc' }, { code: 'asc' }],
+            select: {
+              id: true,
+              name: true,
+              code: true,
+              category: true,
+              sequence: true,
+              computationType: true,
+              fixedAmount: true,
+              percentage: true,
+              baseCode: true,
+              formula: true,
+            },
+          },
+        },
+      },
       warnings: {
         orderBy: { createdAt: 'desc' },
         select: {
@@ -68,7 +97,25 @@ export async function getPayrun(payrunId) {
   }
   return {
     ...toPublicPayrun(payrun),
-    structure: payrun.structure,
+    structure: payrun.structure
+      ? {
+          id: payrun.structure.id,
+          code: payrun.structure.code,
+          name: payrun.structure.name,
+          rules: (payrun.structure.rules || []).map((r) => ({
+            id: r.id,
+            name: r.name,
+            code: r.code,
+            category: r.category,
+            sequence: r.sequence,
+            computation_type: r.computationType,
+            fixed_amount: r.fixedAmount == null ? null : Number(r.fixedAmount),
+            percentage: r.percentage == null ? null : Number(r.percentage),
+            base_code: r.baseCode,
+            formula: r.formula,
+          })),
+        }
+      : null,
     payslips_count: payrun._count?.payslips ?? 0,
     warnings_count: payrun._count?.warnings ?? 0,
     warnings: payrun.warnings.map((w) => ({
@@ -92,9 +139,14 @@ export async function createPayrun(data, actorId) {
     throw new AppError(422, 'UNPROCESSABLE', 'employee_ids must not contain duplicates');
   }
 
+  const orgId = data.organization_id || null;
   const [structure, employees] = await Promise.all([
-    prisma.salaryStructure.findUnique({ where: { id: data.structure_id } }),
-    prisma.employee.findMany({ where: { id: { in: data.employee_ids } } }),
+    prisma.salaryStructure.findFirst({
+      where: { id: data.structure_id, ...(orgId ? { organizationId: orgId } : {}) },
+    }),
+    prisma.employee.findMany({
+      where: { id: { in: data.employee_ids }, ...(orgId ? { organizationId: orgId } : {}) },
+    }),
   ]);
   if (!structure) {
     throw new AppError(404, 'NOT_FOUND', 'Salary structure not found');
@@ -146,15 +198,27 @@ export async function createPayrun(data, actorId) {
 }
 
 // COMPUTE / VALIDATE / MARK_PAID / CANCEL — one endpoint, table-driven.
-export async function statusChange(payrunId, action, actorId) {
+export async function statusChange(payrunId, action, actorId, organizationId = null) {
   const transition = TRANSITIONS[action];
   if (!transition) {
     throw new AppError(422, 'UNPROCESSABLE', `Unknown action '${action}'`);
   }
 
+  if (organizationId) {
+    const owned = await prisma.payrun.findFirst({
+      where: { id: payrunId, organizationId },
+      select: { id: true },
+    });
+    if (!owned) {
+      throw new AppError(404, 'NOT_FOUND', 'Payrun not found');
+    }
+  }
+
   // COMPUTE orchestrates payslip generation inside the orchestrator's transaction.
   if (action === 'COMPUTE') {
-    return computePayrun(payrunId, actorId);
+    const computed = await computePayrun(payrunId, actorId);
+    await invalidateCachePattern('payslip:detail:*');
+    return computed;
   }
 
   // VALIDATE checks for any unresolved ERROR-severity warnings before allowing transition.
@@ -292,11 +356,16 @@ export async function statusChange(payrunId, action, actorId) {
       },
     });
     return toPublicPayrun(payrun);
+  }).then(async (updated) => {
+    await invalidateCachePattern('payslip:detail:*');
+    return updated;
   });
 }
 
-export async function deletePayrun(payrunId, actorId) {
-  const payrun = await prisma.payrun.findUnique({ where: { id: payrunId } });
+export async function deletePayrun(payrunId, actorId, organizationId = null) {
+  const payrun = await prisma.payrun.findFirst({
+    where: { id: payrunId, ...(organizationId ? { organizationId } : {}) },
+  });
   if (!payrun) {
     throw new AppError(404, 'NOT_FOUND', 'Payrun not found');
   }

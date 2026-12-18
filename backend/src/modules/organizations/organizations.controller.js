@@ -95,22 +95,64 @@ export async function create(req, res, next) {
 export async function update(req, res, next) {
   try {
     const user = req.user;
-    let orgId =
-      user.role === 'SYSTEM_ADMIN' || user.role === 'ADMIN'
-        ? req.params.id || user.organization_id || user.organizationId
-        : user.organization_id || user.organizationId;
+    const isSuperAdmin = user.role === 'SYSTEM_ADMIN' || user.role === 'ADMIN';
+    let orgId = isSuperAdmin
+      ? req.params.id || user.organization_id || user.organizationId
+      : user.organization_id || user.organizationId;
 
     if (!orgId) {
       orgId = await resolveOrganizationId(req, false);
     }
 
-    const updated = await orgService.updateOrganization(orgId, req.body);
+    const payload = { ...req.body };
+    if (!isSuperAdmin) {
+      // Tenant admins cannot alter SaaS-level activation or subscription tier/limits
+      delete payload.isActive;
+      delete payload.subscriptionPlan;
+      delete payload.subscription_plan;
+      delete payload.subscriptionStatus;
+      delete payload.subscription_status;
+      delete payload.maxEmployees;
+      delete payload.max_employees;
+    }
+
+    const updated = await orgService.updateOrganization(orgId, payload);
     await invalidateCachePattern('organizations:*');
     await invalidateCachePattern('dashboard:*');
     return res.status(200).json({
       success: true,
       data: updated,
     });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listInvitations(req, res, next) {
+  try {
+    const orgId = await resolveOrganizationId(req, false);
+    const data = await orgService.listOrgInvitations(orgId);
+    return res.status(200).json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function createInvitation(req, res, next) {
+  try {
+    const orgId = await resolveOrganizationId(req, false);
+    const data = await orgService.createOrgInvitation(orgId, req.body, req.user.id);
+    return res.status(201).json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function revokeInvitation(req, res, next) {
+  try {
+    const orgId = await resolveOrganizationId(req, false);
+    await orgService.revokeOrgInvitation(orgId, req.params.inviteId);
+    return res.status(200).json({ success: true, data: null });
   } catch (err) {
     next(err);
   }

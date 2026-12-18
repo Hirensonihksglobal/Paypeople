@@ -9,11 +9,13 @@ datasource db {
 
 enum Role {
   SYSTEM_ADMIN
+  ORG_OWNER
   ORG_ADMIN
   ADMIN
   HR_MANAGER
   HR_PAYROLL_USER
   HR_PAYROLL_MANAGER
+  ACCOUNTANT
   MANAGER
   EMPLOYEE
 }
@@ -138,15 +140,59 @@ model User {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization            Organization?    @relation("OrgUsers", fields: [organizationId], references: [id], onDelete: SetNull)
-  employee                Employee?        @relation("UserEmployee", fields: [employeeId], references: [id], onDelete: SetNull)
-  approvedTimeOffRequests TimeOffRequest[] @relation("TimeOffApprover")
-  createdPayruns          Payrun[]         @relation("PayrunCreator")
-  auditLogs               AuditLog[]       @relation("AuditActor")
+  organization            Organization?            @relation("OrgUsers", fields: [organizationId], references: [id], onDelete: SetNull)
+  employee                Employee?                @relation("UserEmployee", fields: [employeeId], references: [id], onDelete: SetNull)
+  memberships             UserOrganization[]       @relation("UserMemberships")
+  sentInvitations         OrganizationInvitation[] @relation("InvitationSender")
+  approvedTimeOffRequests TimeOffRequest[]         @relation("TimeOffApprover")
+  createdPayruns          Payrun[]                 @relation("PayrunCreator")
+  auditLogs               AuditLog[]               @relation("AuditActor")
   refreshTokens           RefreshToken[]
-  notifications           Notification[]   @relation("UserNotifications")
+  notifications           Notification[]           @relation("UserNotifications")
 
+  @@index([organizationId])
   @@map("users")
+}
+
+model UserOrganization {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  role           Role
+  employeeId     String?  @map("employee_id") @db.Uuid
+  isDefault      Boolean  @default(false) @map("is_default")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user         User         @relation("UserMemberships", fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation("OrgMemberships", fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee?    @relation("EmployeeMemberships", fields: [employeeId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, organizationId])
+  @@index([organizationId, isActive])
+  @@map("user_organizations")
+}
+
+model OrganizationInvitation {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  email          String    @db.VarChar(255)
+  fullName       String?   @map("full_name") @db.VarChar(120)
+  role           Role
+  tokenHash      String    @unique @map("token_hash") @db.VarChar(64)
+  status         String    @default("PENDING") @db.VarChar(20)
+  invitedBy      String?   @map("invited_by") @db.Uuid
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(6)
+  acceptedAt     DateTime? @map("accepted_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation("OrgInvitations", fields: [organizationId], references: [id], onDelete: Cascade)
+  inviter      User?        @relation("InvitationSender", fields: [invitedBy], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, status])
+  @@index([email, status])
+  @@map("organization_invitations")
 }
 
 model RefreshToken {
@@ -180,15 +226,16 @@ model Department {
   employees       Employee[]    @relation("DepartmentStaff")
   contracts       Contract[]    @relation("ContractDepartment")
 
-  @@unique([name])
-  @@unique([code])
+  @@unique([organizationId, name])
+  @@unique([organizationId, code])
+  @@index([organizationId])
   @@map("departments")
 }
 
 model Job {
   id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId String?  @map("organization_id") @db.Uuid
-  name           String   @unique @db.VarChar(120)
+  name           String   @db.VarChar(120)
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -196,16 +243,18 @@ model Job {
   employees    Employee[]    @relation("EmployeeJob")
   contracts    Contract[]    @relation("ContractJob")
 
+  @@unique([organizationId, name])
+  @@index([organizationId])
   @@map("jobs")
 }
 
 model Employee {
   id                String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId    String?        @map("organization_id") @db.Uuid
-  employeeCode      String         @unique @map("employee_code") @db.VarChar(20)
+  employeeCode      String         @map("employee_code") @db.VarChar(20)
   firstName         String         @map("first_name") @db.VarChar(80)
   lastName          String         @map("last_name") @db.VarChar(80)
-  email             String         @unique @db.VarChar(255)
+  email             String         @db.VarChar(255)
   phone             String?        @db.VarChar(20)
   dateOfBirth       DateTime?      @map("date_of_birth") @db.Date
   gender            String?        @db.VarChar(10)
@@ -234,6 +283,7 @@ model Employee {
 
   organization        Organization?        @relation("OrgEmployees", fields: [organizationId], references: [id], onDelete: SetNull)
   user                User?                @relation("UserEmployee")
+  memberships         UserOrganization[]   @relation("EmployeeMemberships")
   department          Department?          @relation("DepartmentStaff", fields: [departmentId], references: [id], onDelete: SetNull)
   job                 Job?                 @relation("EmployeeJob", fields: [jobId], references: [id], onDelete: SetNull)
   manager             Employee?            @relation("EmployeeManager", fields: [managerId], references: [id], onDelete: SetNull)
@@ -256,6 +306,8 @@ model Employee {
   reviewAssignments   PerformanceReviewAssignment[] @relation("EmployeeReviews")
   policyAcknowledgements PolicyAcknowledgement[] @relation("EmployeePolicyAcknowledgements")
 
+  @@unique([organizationId, employeeCode])
+  @@unique([organizationId, email])
   @@index([organizationId])
   @@index([departmentId])
   @@index([status])
@@ -266,7 +318,7 @@ model Employee {
 model WorkingSchedule {
   id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId String?      @map("organization_id") @db.Uuid
-  name           String       @unique @db.VarChar(120)
+  name           String       @db.VarChar(120)
   scheduleType   ScheduleType @map("schedule_type")
   weeklyHours    Decimal      @map("weekly_hours") @db.Decimal(5, 2)
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -277,6 +329,8 @@ model WorkingSchedule {
   employees    Employee[]     @relation("EmployeeSchedule")
   contracts    Contract[]     @relation("ContractSchedule")
 
+  @@unique([organizationId, name])
+  @@index([organizationId])
   @@map("working_schedules")
 }
 
@@ -298,6 +352,7 @@ model ScheduleLine {
 
 model Contract {
   id                String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId    String?        @map("organization_id") @db.Uuid
   employeeId        String         @map("employee_id") @db.Uuid
   reference         String         @db.VarChar(40)
   startDate         DateTime       @map("start_date") @db.Date
@@ -313,6 +368,7 @@ model Contract {
   createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  organization    Organization?    @relation("OrgContracts", fields: [organizationId], references: [id], onDelete: SetNull)
   employee        Employee         @relation("EmployeeContracts", fields: [employeeId], references: [id], onDelete: Restrict)
   department      Department?      @relation("ContractDepartment", fields: [departmentId], references: [id], onDelete: SetNull)
   job             Job?             @relation("ContractJob", fields: [jobId], references: [id], onDelete: SetNull)
@@ -320,12 +376,14 @@ model Contract {
   salaryStructure SalaryStructure? @relation("ContractSalaryStructure", fields: [salaryStructureId], references: [id], onDelete: SetNull)
   payslips        Payslip[]        @relation("PayslipContract")
 
+  @@index([organizationId, status])
   @@index([employeeId, status, startDate])
   @@map("contracts")
 }
 
 model Attendance {
   id                    String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId        String?          @map("organization_id") @db.Uuid
   employeeId            String           @map("employee_id") @db.Uuid
   attendanceDate        DateTime         @map("attendance_date") @db.Date
   checkIn               DateTime         @map("check_in") @db.Timestamptz(6)
@@ -340,12 +398,15 @@ model Attendance {
   workLocationNote      String?          @map("work_location_note") @db.VarChar(160)
   isManualOverride      Boolean          @default(false) @map("is_manual_override")
   note                  String?
+  sessions              Json?            @map("sessions")
   createdAt             DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  employee Employee @relation("EmployeeAttendance", fields: [employeeId], references: [id], onDelete: Restrict)
+  organization Organization? @relation("OrgAttendances", fields: [organizationId], references: [id], onDelete: SetNull)
+  employee     Employee      @relation("EmployeeAttendance", fields: [employeeId], references: [id], onDelete: Restrict)
 
   @@unique([employeeId, attendanceDate])
+  @@index([organizationId, attendanceDate])
   @@index([attendanceDate])
   @@index([workLocation])
   @@map("attendance")
@@ -354,8 +415,8 @@ model Attendance {
 model TimeOffType {
   id                 String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId     String?     @map("organization_id") @db.Uuid
-  name               String      @unique @db.VarChar(120)
-  code               String      @unique @db.VarChar(20)
+  name               String      @db.VarChar(120)
+  code               String      @db.VarChar(20)
   unit               TimeOffUnit
   requiresAllocation Boolean     @default(true) @map("requires_allocation")
   allowsRequest      Boolean     @default(true) @map("allows_request")
@@ -364,52 +425,61 @@ model TimeOffType {
   createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization?       @relation("OrgTimeOffTypes", fields: [organizationId], references: [id], onDelete: SetNull)
-  allocations         TimeOffAllocation[] @relation("TypeAllocations")
-  requests            TimeOffRequest[]    @relation("TypeRequests")
-  leaveLedgerEntries  LeaveLedger[]       @relation("TypeLeaveLedger")
+  organization       Organization?       @relation("OrgTimeOffTypes", fields: [organizationId], references: [id], onDelete: SetNull)
+  allocations        TimeOffAllocation[] @relation("TypeAllocations")
+  requests           TimeOffRequest[]    @relation("TypeRequests")
+  leaveLedgerEntries LeaveLedger[]       @relation("TypeLeaveLedger")
 
+  @@unique([organizationId, name])
+  @@unique([organizationId, code])
+  @@index([organizationId])
   @@map("time_off_types")
 }
 
 model TimeOffAllocation {
-  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  employeeId    String           @map("employee_id") @db.Uuid
-  typeId        String           @map("type_id") @db.Uuid
-  validFrom     DateTime         @map("valid_from") @db.Date
-  validTo       DateTime         @map("valid_to") @db.Date
-  allocatedDays Decimal          @map("allocated_days") @db.Decimal(6, 2)
-  takenDays     Decimal          @default(0) @map("taken_days") @db.Decimal(6, 2)
-  status        AllocationStatus
-  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String?          @map("organization_id") @db.Uuid
+  employeeId     String           @map("employee_id") @db.Uuid
+  typeId         String           @map("type_id") @db.Uuid
+  validFrom      DateTime         @map("valid_from") @db.Date
+  validTo        DateTime         @map("valid_to") @db.Date
+  allocatedDays  Decimal          @map("allocated_days") @db.Decimal(6, 2)
+  takenDays      Decimal          @default(0) @map("taken_days") @db.Decimal(6, 2)
+  status         AllocationStatus
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  employee Employee    @relation("EmployeeAllocations", fields: [employeeId], references: [id], onDelete: Restrict)
-  type     TimeOffType @relation("TypeAllocations", fields: [typeId], references: [id], onDelete: Restrict)
+  organization Organization? @relation("OrgAllocations", fields: [organizationId], references: [id], onDelete: SetNull)
+  employee     Employee      @relation("EmployeeAllocations", fields: [employeeId], references: [id], onDelete: Restrict)
+  type         TimeOffType   @relation("TypeAllocations", fields: [typeId], references: [id], onDelete: Restrict)
 
+  @@index([organizationId, employeeId])
   @@index([employeeId, typeId, status])
   @@map("time_off_allocations")
 }
 
 model TimeOffRequest {
-  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  employeeId    String        @map("employee_id") @db.Uuid
-  typeId        String        @map("type_id") @db.Uuid
-  dateFrom      DateTime      @map("date_from") @db.Date
-  dateTo        DateTime      @map("date_to") @db.Date
-  days          Decimal       @db.Decimal(6, 2)
-  status        TimeOffStatus @default(TO_APPROVE)
-  reason        String?
-  approverId    String?       @map("approver_id") @db.Uuid
-  decidedAt     DateTime?     @map("decided_at") @db.Timestamptz(6)
-  refusalReason String?       @map("refusal_reason")
-  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String?       @map("organization_id") @db.Uuid
+  employeeId     String        @map("employee_id") @db.Uuid
+  typeId         String        @map("type_id") @db.Uuid
+  dateFrom       DateTime      @map("date_from") @db.Date
+  dateTo         DateTime      @map("date_to") @db.Date
+  days           Decimal       @db.Decimal(6, 2)
+  status         TimeOffStatus @default(TO_APPROVE)
+  reason         String?
+  approverId     String?       @map("approver_id") @db.Uuid
+  decidedAt      DateTime?     @map("decided_at") @db.Timestamptz(6)
+  refusalReason  String?       @map("refusal_reason")
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  employee Employee    @relation("EmployeeTimeOffRequests", fields: [employeeId], references: [id], onDelete: Restrict)
-  type     TimeOffType @relation("TypeRequests", fields: [typeId], references: [id], onDelete: Restrict)
-  approver User?       @relation("TimeOffApprover", fields: [approverId], references: [id], onDelete: SetNull)
+  organization Organization? @relation("OrgTimeOffRequests", fields: [organizationId], references: [id], onDelete: SetNull)
+  employee     Employee      @relation("EmployeeTimeOffRequests", fields: [employeeId], references: [id], onDelete: Restrict)
+  type         TimeOffType   @relation("TypeRequests", fields: [typeId], references: [id], onDelete: Restrict)
+  approver     User?         @relation("TimeOffApprover", fields: [approverId], references: [id], onDelete: SetNull)
 
+  @@index([organizationId, status])
   @@index([employeeId, status])
   @@index([typeId])
   @@index([dateFrom, dateTo])
@@ -419,20 +489,23 @@ model TimeOffRequest {
 model SalaryStructure {
   id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId String?  @map("organization_id") @db.Uuid
-  name           String   @unique @db.VarChar(120)
-  code           String   @unique @db.VarChar(20)
+  name           String   @db.VarChar(120)
+  code           String   @db.VarChar(20)
   description    String?
   isDefault      Boolean  @default(false) @map("is_default")
   isActive       Boolean  @default(true) @map("is_active")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization?     @relation("OrgStructures", fields: [organizationId], references: [id], onDelete: SetNull)
-  rules        SalaryRule[]      @relation("StructureRules")
-  contracts    Contract[]        @relation("ContractSalaryStructure")
-  payruns      Payrun[]          @relation("PayrunStructure")
-  payslips     Payslip[]         @relation("PayslipStructure")
+  organization Organization? @relation("OrgStructures", fields: [organizationId], references: [id], onDelete: SetNull)
+  rules        SalaryRule[]  @relation("StructureRules")
+  contracts    Contract[]    @relation("ContractSalaryStructure")
+  payruns      Payrun[]      @relation("PayrunStructure")
+  payslips     Payslip[]     @relation("PayslipStructure")
 
+  @@unique([organizationId, name])
+  @@unique([organizationId, code])
+  @@index([organizationId])
   @@map("salary_structures")
 }
 
@@ -487,6 +560,7 @@ model Payrun {
   payslips      Payslip[]        @relation("PayrunPayslips")
   warnings      PayrollWarning[] @relation("PayrunWarnings")
 
+  @@index([organizationId, status])
   @@index([status])
   @@map("payruns")
 }
@@ -506,31 +580,34 @@ model PayrunEmployee {
 }
 
 model Payslip {
-  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  payrunId    String        @map("payrun_id") @db.Uuid
-  employeeId  String        @map("employee_id") @db.Uuid
-  contractId  String        @map("contract_id") @db.Uuid
-  structureId String        @map("structure_id") @db.Uuid
-  periodStart DateTime      @map("period_start") @db.Date
-  periodEnd   DateTime      @map("period_end") @db.Date
-  workedDays  Decimal       @default(0) @map("worked_days") @db.Decimal(6, 2)
-  gross       Decimal       @db.Decimal(14, 2)
-  deductions  Decimal       @db.Decimal(14, 2)
-  net         Decimal       @db.Decimal(14, 2)
-  currency    String        @db.VarChar(3)
-  status      PayslipStatus
-  emailSentAt DateTime?     @map("email_sent_at") @db.Timestamptz(6)
-  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String?       @map("organization_id") @db.Uuid
+  payrunId       String        @map("payrun_id") @db.Uuid
+  employeeId     String        @map("employee_id") @db.Uuid
+  contractId     String        @map("contract_id") @db.Uuid
+  structureId    String        @map("structure_id") @db.Uuid
+  periodStart    DateTime      @map("period_start") @db.Date
+  periodEnd      DateTime      @map("period_end") @db.Date
+  workedDays     Decimal       @default(0) @map("worked_days") @db.Decimal(6, 2)
+  gross          Decimal       @db.Decimal(14, 2)
+  deductions     Decimal       @db.Decimal(14, 2)
+  net            Decimal       @db.Decimal(14, 2)
+  currency       String        @db.VarChar(3)
+  status         PayslipStatus
+  emailSentAt    DateTime?     @map("email_sent_at") @db.Timestamptz(6)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  payrun    Payrun           @relation("PayrunPayslips", fields: [payrunId], references: [id], onDelete: Restrict)
-  employee  Employee         @relation("EmployeePayslips", fields: [employeeId], references: [id], onDelete: Restrict)
-  contract  Contract         @relation("PayslipContract", fields: [contractId], references: [id], onDelete: Restrict)
-  structure SalaryStructure  @relation("PayslipStructure", fields: [structureId], references: [id], onDelete: Restrict)
-  lines     PayslipLine[]    @relation("PayslipLines")
-  warnings  PayrollWarning[] @relation("PayslipWarnings")
+  organization Organization?    @relation("OrgPayslips", fields: [organizationId], references: [id], onDelete: SetNull)
+  payrun       Payrun           @relation("PayrunPayslips", fields: [payrunId], references: [id], onDelete: Restrict)
+  employee     Employee         @relation("EmployeePayslips", fields: [employeeId], references: [id], onDelete: Restrict)
+  contract     Contract         @relation("PayslipContract", fields: [contractId], references: [id], onDelete: Restrict)
+  structure    SalaryStructure  @relation("PayslipStructure", fields: [structureId], references: [id], onDelete: Restrict)
+  lines        PayslipLine[]    @relation("PayslipLines")
+  warnings     PayrollWarning[] @relation("PayslipWarnings")
 
   @@unique([payrunId, employeeId])
+  @@index([organizationId, status])
   @@index([payrunId])
   @@index([employeeId, periodStart, periodEnd])
   @@map("payslips")
@@ -577,45 +654,76 @@ model PayrollWarning {
 }
 
 model AuditLog {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  actorId   String?  @map("actor_id") @db.Uuid
-  action    String   @db.VarChar(60)
-  entity    String   @db.VarChar(40)
-  entityId  String?  @map("entity_id") @db.Uuid
-  payload   Json?    @db.JsonB
-  ip        String?  @db.Inet
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String?  @map("organization_id") @db.Uuid
+  actorId        String?  @map("actor_id") @db.Uuid
+  action         String   @db.VarChar(60)
+  entity         String   @db.VarChar(40)
+  entityId       String?  @map("entity_id") @db.Uuid
+  payload        Json?    @db.JsonB
+  ip             String?  @db.Inet
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  organization Organization? @relation("OrgAuditLogs", fields: [organizationId], references: [id], onDelete: SetNull)
+  actor        User?         @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
 
+  @@index([organizationId, createdAt])
   @@index([createdAt])
   @@index([entity, entityId])
   @@map("audit_logs")
 }
 
 model Organization {
-  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name         String   @db.VarChar(140)
-  code         String   @unique @db.VarChar(40)
-  slug         String   @unique @db.VarChar(60)
-  logoUrl      String?  @map("logo_url")
-  currency     String   @default("INR") @db.VarChar(3)
-  timezone     String   @default("Asia/Kolkata") @db.VarChar(40)
-  dateFormat   String   @default("YYYY-MM-DD") @map("date_format") @db.VarChar(20)
-  timeFormat   String   @default("HH:mm") @map("time_format") @db.VarChar(10)
-  weekStartDay Int      @default(1) @map("week_start_day") @db.SmallInt
-  isActive     Boolean  @default(true) @map("is_active")
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                      String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                    String   @db.VarChar(140)
+  legalName               String?  @map("legal_name") @db.VarChar(180)
+  code                    String   @unique @db.VarChar(40)
+  slug                    String   @unique @db.VarChar(60)
+  logoUrl                 String?  @map("logo_url")
+  email                   String?  @db.VarChar(255)
+  phone                   String?  @db.VarChar(40)
+  website                 String?  @db.VarChar(255)
+  registeredAddress       String?  @map("registered_address")
+  officeAddress           String?  @map("office_address")
+  gstin                   String?  @db.VarChar(20)
+  panNumber               String?  @map("pan_number") @db.VarChar(20)
+  tanNumber               String?  @map("tan_number") @db.VarChar(20)
+  cinNumber               String?  @map("cin_number") @db.VarChar(30)
+  bankName                String?  @map("bank_name") @db.VarChar(120)
+  bankAccountNumber       String?  @map("bank_account_number") @db.VarChar(50)
+  bankIfscCode            String?  @map("bank_ifsc_code") @db.VarChar(20)
+  bankBranch              String?  @map("bank_branch") @db.VarChar(120)
+  currency                String   @default("INR") @db.VarChar(3)
+  timezone                String   @default("Asia/Kolkata") @db.VarChar(40)
+  dateFormat              String   @default("YYYY-MM-DD") @map("date_format") @db.VarChar(20)
+  timeFormat              String   @default("HH:mm") @map("time_format") @db.VarChar(10)
+  weekStartDay            Int      @default(1) @map("week_start_day") @db.SmallInt
+  financialYearStartMonth Int      @default(4) @map("financial_year_start_month") @db.SmallInt
+  workingDays             Json?    @default("[1,2,3,4,5]") @map("working_days") @db.JsonB
+  weeklyOffDays           Json?    @default("[0,6]") @map("weekly_off_days") @db.JsonB
+  subscriptionPlan        String   @default("PRO") @map("subscription_plan") @db.VarChar(30)
+  subscriptionStatus      String   @default("ACTIVE") @map("subscription_status") @db.VarChar(30)
+  maxEmployees            Int      @default(250) @map("max_employees")
+  isActive                Boolean  @default(true) @map("is_active")
+  createdAt               DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  users            User[]                @relation("OrgUsers")
-  employees        Employee[]            @relation("OrgEmployees")
-  departments      Department[]          @relation("OrgDepartments")
-  jobs             Job[]                 @relation("OrgJobs")
-  workingSchedules WorkingSchedule[]     @relation("OrgSchedules")
-  timeOffTypes     TimeOffType[]         @relation("OrgTimeOffTypes")
-  salaryStructures SalaryStructure[]     @relation("OrgStructures")
-  payruns          Payrun[]              @relation("OrgPayruns")
+  users            User[]                   @relation("OrgUsers")
+  memberships      UserOrganization[]       @relation("OrgMemberships")
+  invitations      OrganizationInvitation[] @relation("OrgInvitations")
+  employees        Employee[]               @relation("OrgEmployees")
+  departments      Department[]             @relation("OrgDepartments")
+  jobs             Job[]                    @relation("OrgJobs")
+  workingSchedules WorkingSchedule[]        @relation("OrgSchedules")
+  contracts        Contract[]               @relation("OrgContracts")
+  attendances      Attendance[]             @relation("OrgAttendances")
+  timeOffTypes     TimeOffType[]            @relation("OrgTimeOffTypes")
+  allocations      TimeOffAllocation[]      @relation("OrgAllocations")
+  timeOffRequests  TimeOffRequest[]         @relation("OrgTimeOffRequests")
+  salaryStructures SalaryStructure[]        @relation("OrgStructures")
+  payruns          Payrun[]                 @relation("OrgPayruns")
+  payslips         Payslip[]                @relation("OrgPayslips")
+  auditLogs        AuditLog[]               @relation("OrgAuditLogs")
   leavePolicies    LeavePolicy[]         @relation("OrgLeavePolicies")
   leaveLedgers     LeaveLedger[]         @relation("OrgLeaveLedgers")
   holidays         Holiday[]             @relation("OrgHolidays")

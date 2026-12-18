@@ -105,7 +105,7 @@ export async function listEmployeeDocuments({ employeeId, includeArchived = fals
     where: { id: employeeId },
     select: { id: true, organizationId: true },
   });
-  if (!emp) {
+  if (!emp || (user.organization_id && user.role !== 'SYSTEM_ADMIN' && emp.organizationId !== user.organization_id)) {
     throw new AppError(404, 'NOT_FOUND', 'Employee not found');
   }
 
@@ -148,7 +148,7 @@ export async function uploadNewDocument({
     where: { id: employeeId },
     select: { id: true, organizationId: true },
   });
-  if (!emp) {
+  if (!emp || (user.organization_id && user.role !== 'SYSTEM_ADMIN' && emp.organizationId !== user.organization_id)) {
     throw new AppError(404, 'NOT_FOUND', 'Employee not found');
   }
 
@@ -222,7 +222,7 @@ export async function uploadDocumentVersion({ documentId, notes, file, user }) {
   const doc = await prisma.employeeDocument.findUnique({
     where: { id: documentId },
   });
-  if (!doc) {
+  if (!doc || (user.organization_id && user.role !== 'SYSTEM_ADMIN' && doc.organizationId !== user.organization_id)) {
     throw new AppError(404, 'NOT_FOUND', 'Document not found');
   }
 
@@ -280,7 +280,7 @@ export async function uploadDocumentVersion({ documentId, notes, file, user }) {
 
 export async function archiveEmployeeDocument({ documentId, archived = true, user }) {
   const doc = await prisma.employeeDocument.findUnique({ where: { id: documentId } });
-  if (!doc) {
+  if (!doc || (user.organization_id && user.role !== 'SYSTEM_ADMIN' && doc.organizationId !== user.organization_id)) {
     throw new AppError(404, 'NOT_FOUND', 'Document not found');
   }
 
@@ -312,7 +312,7 @@ export async function getDocumentDownloadStreamData({ documentId, versionNumber,
       versions: { orderBy: { versionNumber: 'desc' } },
     },
   });
-  if (!doc) {
+  if (!doc || (user.organization_id && user.role !== 'SYSTEM_ADMIN' && doc.organizationId !== user.organization_id)) {
     throw new AppError(404, 'NOT_FOUND', 'Document not found');
   }
 

@@ -1,9 +1,10 @@
 import { AppError } from '../../shared/errors.js';
 import { prisma } from '../../shared/prisma.js';
+import { getCache, setCache } from '../../shared/redis.js';
 
 const PUBLISHED_STATUSES = ['VALIDATED', 'PAID'];
 
-// Detail include: employee + org + payrun names + lines in payslip display order.
+// Detail include: employee + org + contract + payrun + rules so calculation inputs & formulas are transparent.
 const detailInclude = {
   employee: {
     select: {
@@ -19,17 +20,42 @@ const detailInclude = {
     },
   },
   contract: {
-    select: { id: true, reference: true },
+    select: {
+      id: true,
+      reference: true,
+      wage: true,
+      contractType: true,
+      startDate: true,
+      endDate: true,
+      workingSchedule: { select: { id: true, name: true, weeklyHours: true } },
+    },
   },
   payrun: {
     select: {
       id: true,
       name: true,
       status: true,
-      structure: { select: { name: true, code: true } },
+      computedAt: true,
+      validatedAt: true,
+      paidAt: true,
+      structure: { select: { id: true, name: true, code: true } },
     },
   },
-  lines: { orderBy: [{ sequence: 'asc' }, { code: 'asc' }] },
+  lines: {
+    include: {
+      rule: {
+        select: {
+          formula: true,
+          condition: true,
+          computationType: true,
+          fixedAmount: true,
+          percentage: true,
+          baseCode: true,
+        },
+      },
+    },
+    orderBy: [{ sequence: 'asc' }, { code: 'asc' }],
+  },
 };
 
 const listInclude = {
@@ -97,7 +123,7 @@ function summarizeBreakdown(lines = []) {
 }
 
 // Decimals -> numbers at the API boundary.
-function toPublicPayslip(payslip, { withLines = false, leaveDays = 0 } = {}) {
+function toPublicPayslip(payslip, { withLines = false, leaveDays = 0, periodMetrics = null } = {}) {
   const firstName = payslip.employee?.firstName || '';
   const lastName = payslip.employee?.lastName || '';
   const empName = `${firstName} ${lastName}`.trim() || 'Employee';
@@ -112,6 +138,25 @@ function toPublicPayslip(payslip, { withLines = false, leaveDays = 0 } = {}) {
     periodStart && periodEnd
       ? Math.max(1, Math.round((periodEnd.getTime() - periodStart.getTime()) / (1000 * 60 * 60 * 24)) + 1)
       : Number(payslip.workedDays || 0);
+
+  const contractWage = payslip.contract?.wage != null ? Number(payslip.contract.wage) : null;
+  const calculationInputs = periodMetrics
+    ? {
+        contract_wage: contractWage,
+        contract_type: payslip.contract?.contractType || null,
+        schedule_name: payslip.contract?.workingSchedule?.name || null,
+        weekly_hours: payslip.contract?.workingSchedule?.weeklyHours != null
+          ? Number(payslip.contract.workingSchedule.weeklyHours)
+          : 40,
+        period_days: workingDays,
+        present_days: Number(payslip.workedDays),
+        leave_days: Number(leaveDays || 0),
+        worked_hours: periodMetrics.worked_hours,
+        overtime_hours: periodMetrics.overtime_hours,
+        wfo_days: periodMetrics.wfo_days,
+        wfh_days: periodMetrics.wfh_days,
+      }
+    : null;
 
   const base = {
     id: payslip.id,
@@ -148,6 +193,11 @@ function toPublicPayslip(payslip, { withLines = false, leaveDays = 0 } = {}) {
           id: payslip.contract.id,
           contract_ref: contractRef,
           reference: contractRef,
+          wage: contractWage,
+          contract_type: payslip.contract.contractType || null,
+          weekly_hours: payslip.contract.workingSchedule?.weeklyHours != null
+            ? Number(payslip.contract.workingSchedule.weeklyHours)
+            : null,
         }
       : null,
     period_start: payslip.periodStart,
@@ -165,33 +215,76 @@ function toPublicPayslip(payslip, { withLines = false, leaveDays = 0 } = {}) {
     currency: payslip.currency,
     status: payslip.status,
     breakdown,
+    ...(calculationInputs ? { calculation_inputs: calculationInputs } : {}),
     email_sent_at: payslip.emailSentAt,
     created_at: payslip.createdAt,
   };
   if (!withLines) return base;
   return {
     ...base,
-    payrun: payslip.payrun,
+    payrun: payslip.payrun
+      ? {
+          id: payslip.payrun.id,
+          name: payslip.payrun.name,
+          status: payslip.payrun.status,
+          computed_at: payslip.payrun.computedAt,
+          validated_at: payslip.payrun.validatedAt,
+          paid_at: payslip.payrun.paidAt,
+          structure: payslip.payrun.structure,
+        }
+      : null,
     lines,
   };
 }
 
+function buildLineCalculationExplanation(line, rate, baseAmount) {
+  const code = String(line.code || '').toUpperCase();
+  if (code === 'OT_PAY' && rate != null && baseAmount != null) {
+    return `${rate}× rate × ₹${baseAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/hr base`;
+  }
+  if (line.computationType === 'PERCENTAGE' && rate != null) {
+    const baseLabel = line.rule?.baseCode || 'base';
+    const baseText =
+      baseAmount != null
+        ? `₹${baseAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+        : baseLabel;
+    return `${rate}% × ${baseText}${line.rule?.baseCode ? ` (${line.rule.baseCode})` : ''}`;
+  }
+  if (line.computationType === 'FIXED') {
+    return 'Fixed monthly rule';
+  }
+  if (line.computationType === 'FORMULA') {
+    if (line.rule?.formula) {
+      return `Formula: ${line.rule.formula}`;
+    }
+    return 'Calculated via rule formula';
+  }
+  return '—';
+}
+
 function toPublicLine(line) {
+  const rate = line.rate == null ? null : Number(line.rate);
+  const baseAmount = line.baseAmount == null ? null : Number(line.baseAmount);
   return {
     code: line.code,
     name: line.name,
     category: line.category,
     sequence: line.sequence,
     amount: Number(line.amount),
-    rate: line.rate == null ? null : Number(line.rate),
-    base_amount: line.baseAmount == null ? null : Number(line.baseAmount),
+    rate,
+    base_amount: baseAmount,
     computation_type: line.computationType,
+    formula: line.rule?.formula || null,
+    base_code: line.rule?.baseCode || null,
+    condition: line.rule?.condition || null,
+    calculation_explanation: buildLineCalculationExplanation(line, rate, baseAmount),
   };
 }
 
 // Map API filters to Prisma where-clause fields.
 function buildWhere(filters) {
   return {
+    ...(filters.organization_id ? { organizationId: filters.organization_id } : {}),
     ...(filters.payrun_id ? { payrunId: filters.payrun_id } : {}),
     ...(filters.employee_id ? { employeeId: filters.employee_id } : {}),
     ...(filters.period_start ? { periodStart: { gte: new Date(filters.period_start) } } : {}),
@@ -226,16 +319,71 @@ async function getLeaveDaysForPeriod(employeeId, periodStart, periodEnd) {
   return Number(agg._sum?.days || 0);
 }
 
-export async function getPayslip(payslipId) {
-  const payslip = await prisma.payslip.findUnique({
-    where: { id: payslipId },
+async function getPeriodCalculationMetrics(employeeId, periodStart, periodEnd) {
+  if (!employeeId || !periodStart || !periodEnd) {
+    return { worked_hours: 0, overtime_hours: 0, wfo_days: 0, wfh_days: 0 };
+  }
+  const rows = await prisma.attendance.findMany({
+    where: {
+      employeeId,
+      attendanceDate: { gte: new Date(periodStart), lte: new Date(periodEnd) },
+    },
+    select: {
+      workedHours: true,
+      overtimeHours: true,
+      approvedOvertimeHours: true,
+      overtimeApproved: true,
+      workLocation: true,
+    },
+  });
+  let workedHours = 0;
+  let overtimeHours = 0;
+  let wfoDays = 0;
+  let wfhDays = 0;
+  for (const r of rows) {
+    workedHours += Number(r.workedHours ?? 0);
+    if (r.overtimeApproved !== false) {
+      overtimeHours += Number(r.approvedOvertimeHours ?? r.overtimeHours ?? 0);
+    }
+    const loc = String(r.workLocation || 'OFFICE').toUpperCase();
+    if (loc === 'HOME') wfhDays += 1;
+    else if (loc === 'OFFICE') wfoDays += 1;
+  }
+  return {
+    worked_hours: Number(workedHours.toFixed(2)),
+    overtime_hours: Number(overtimeHours.toFixed(2)),
+    wfo_days: wfoDays,
+    wfh_days: wfhDays,
+  };
+}
+
+async function loadDetailedPayslip(payslipId, organizationId = null) {
+  const cacheKey = `payslip:detail:${organizationId || 'any'}:${payslipId}`;
+  const cached = await getCache(cacheKey);
+  if (cached) return cached;
+
+  const payslip = await prisma.payslip.findFirst({
+    where: {
+      id: payslipId,
+      ...(organizationId ? { organizationId } : {}),
+    },
     include: detailInclude,
   });
   if (!payslip) {
     throw new AppError(404, 'NOT_FOUND', 'Payslip not found');
   }
-  const leaveDays = await getLeaveDaysForPeriod(payslip.employeeId, payslip.periodStart, payslip.periodEnd);
-  return toPublicPayslip(payslip, { withLines: true, leaveDays });
+  const [leaveDays, periodMetrics] = await Promise.all([
+    getLeaveDaysForPeriod(payslip.employeeId, payslip.periodStart, payslip.periodEnd),
+    getPeriodCalculationMetrics(payslip.employeeId, payslip.periodStart, payslip.periodEnd),
+  ]);
+  const result = toPublicPayslip(payslip, { withLines: true, leaveDays, periodMetrics });
+  const ttl = PUBLISHED_STATUSES.includes(payslip.status) ? 120 : 20;
+  await setCache(cacheKey, result, ttl);
+  return result;
+}
+
+export async function getPayslip(payslipId, organizationId = null) {
+  return loadDetailedPayslip(payslipId, organizationId);
 }
 
 export async function listMyPayslips(employeeId, filters = {}) {
@@ -284,15 +432,14 @@ export async function getMyPayslip(payslipId, employeeId) {
   if (!employeeId) {
     throw new AppError(404, 'NOT_FOUND', 'No employee linked to this account');
   }
-  const payslip = await prisma.payslip.findUnique({
-    where: { id: payslipId },
-    include: detailInclude,
+  const payslip = await loadDetailedPayslip(payslipId).catch((err) => {
+    if (err.code === 'NOT_FOUND') return null;
+    throw err;
   });
-  if (!payslip || payslip.employeeId !== employeeId || !PUBLISHED_STATUSES.includes(payslip.status)) {
+  if (!payslip || payslip.employee_id !== employeeId || !PUBLISHED_STATUSES.includes(payslip.status)) {
     throw new AppError(404, 'NOT_FOUND', 'Payslip not found');
   }
-  const leaveDays = await getLeaveDaysForPeriod(payslip.employeeId, payslip.periodStart, payslip.periodEnd);
-  return toPublicPayslip(payslip, { withLines: true, leaveDays });
+  return payslip;
 }
 
 // PDF self-service ownership check: returns 403 on wrong owner or unpublished payslip.
@@ -300,20 +447,13 @@ export async function getOwnedPayslip(payslipId, employeeId) {
   if (!employeeId) {
     throw new AppError(404, 'NOT_FOUND', 'No employee linked to this account');
   }
-  const payslip = await prisma.payslip.findUnique({
-    where: { id: payslipId },
-    include: detailInclude,
-  });
-  if (!payslip) {
-    throw new AppError(404, 'NOT_FOUND', 'Payslip not found');
-  }
-  if (payslip.employeeId !== employeeId) {
+  const payslip = await loadDetailedPayslip(payslipId);
+  if (payslip.employee_id !== employeeId) {
     throw new AppError(403, 'FORBIDDEN', 'You can only access your own payslip');
   }
   if (!PUBLISHED_STATUSES.includes(payslip.status)) {
     throw new AppError(403, 'FORBIDDEN', 'Only published/finalized payslips can be downloaded');
   }
-  const leaveDays = await getLeaveDaysForPeriod(payslip.employeeId, payslip.periodStart, payslip.periodEnd);
-  return toPublicPayslip(payslip, { withLines: true, leaveDays });
+  return payslip;
 }
 

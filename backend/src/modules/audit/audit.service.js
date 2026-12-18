@@ -1,6 +1,7 @@
 import { prisma } from '../../shared/prisma.js';
 
 export async function listAuditLogs({
+  organization_id,
   action,
   entity,
   actor_id,
@@ -11,6 +12,15 @@ export async function listAuditLogs({
   limit = 20,
 }) {
   const where = {};
+  const andClauses = [];
+  if (organization_id) {
+    andClauses.push({
+      OR: [
+        { organizationId: organization_id },
+        { organizationId: null, actor: { organizationId: organization_id } },
+      ],
+    });
+  }
 
   if (action && action !== 'ALL') {
     where.action = action;
@@ -41,16 +51,22 @@ export async function listAuditLogs({
 
   if (search && search.trim()) {
     const term = search.trim();
-    where.OR = [
-      { action: { contains: term, mode: 'insensitive' } },
-      { entity: { contains: term, mode: 'insensitive' } },
-      { actor: { fullName: { contains: term, mode: 'insensitive' } } },
-      { actor: { email: { contains: term, mode: 'insensitive' } } },
-      { payload: { path: ['employee_code'], string_contains: term } },
-      { payload: { path: ['email'], string_contains: term } },
-      { payload: { path: ['name'], string_contains: term } },
-      { payload: { path: ['full_name'], string_contains: term } },
-    ];
+    andClauses.push({
+      OR: [
+        { action: { contains: term, mode: 'insensitive' } },
+        { entity: { contains: term, mode: 'insensitive' } },
+        { actor: { fullName: { contains: term, mode: 'insensitive' } } },
+        { actor: { email: { contains: term, mode: 'insensitive' } } },
+        { payload: { path: ['employee_code'], string_contains: term } },
+        { payload: { path: ['email'], string_contains: term } },
+        { payload: { path: ['name'], string_contains: term } },
+        { payload: { path: ['full_name'], string_contains: term } },
+      ],
+    });
+  }
+
+  if (andClauses.length) {
+    where.AND = andClauses;
   }
 
   const pageNum = Math.max(1, Number(page) || 1);

@@ -1,10 +1,13 @@
 import * as contractsService from './contracts.service.js';
+import { resolveTenantId } from '../../shared/tenant.js';
 
 export async function listContracts(req, res, next) {
   try {
+    const organization_id = resolveTenantId(req);
     const { employee_id, status, department_id, contract_type, search, page, limit } = req.query;
 
     const result = await contractsService.listContracts({
+      organization_id,
       employee_id,
       status,
       department_id,
@@ -27,7 +30,8 @@ export async function listContracts(req, res, next) {
 
 export async function getContract(req, res, next) {
   try {
-    const contract = await contractsService.getContractById(req.params.id);
+    const organization_id = resolveTenantId(req);
+    const contract = await contractsService.getContractById(req.params.id, organization_id);
     return res.status(200).json({
       success: true,
       data: contract,
@@ -39,7 +43,8 @@ export async function getContract(req, res, next) {
 
 export async function createContract(req, res, next) {
   try {
-    const contract = await contractsService.createContract(req.body, req.user.id);
+    const organization_id = resolveTenantId(req);
+    const contract = await contractsService.createContract({ ...req.body, organization_id }, req.user.id);
     return res.status(201).json({
       success: true,
       data: contract,
@@ -51,7 +56,8 @@ export async function createContract(req, res, next) {
 
 export async function updateContract(req, res, next) {
   try {
-    const contract = await contractsService.updateContract(req.params.id, req.body, req.user.id);
+    const organization_id = resolveTenantId(req);
+    const contract = await contractsService.updateContract(req.params.id, req.body, req.user.id, organization_id);
     return res.status(200).json({
       success: true,
       data: contract,
@@ -63,7 +69,8 @@ export async function updateContract(req, res, next) {
 
 export async function updateContractStatus(req, res, next) {
   try {
-    const contract = await contractsService.updateContractStatus(req.params.id, req.body, req.user.id);
+    const organization_id = resolveTenantId(req);
+    const contract = await contractsService.updateContractStatus(req.params.id, req.body, req.user.id, organization_id);
     return res.status(200).json({
       success: true,
       data: contract,
@@ -75,7 +82,8 @@ export async function updateContractStatus(req, res, next) {
 
 export async function deleteContract(req, res, next) {
   try {
-    const result = await contractsService.deleteContract(req.params.id, req.user.id);
+    const organization_id = resolveTenantId(req);
+    const result = await contractsService.deleteContract(req.params.id, req.user.id, organization_id);
     return res.status(200).json({
       success: true,
       data: result,
@@ -88,7 +96,8 @@ export async function deleteContract(req, res, next) {
 
 export async function activateContractNow(req, res, next) {
   try {
-    const contract = await contractsService.activateContractNow(req.params.id, req.user.id);
+    const organization_id = resolveTenantId(req);
+    const contract = await contractsService.activateContractNow(req.params.id, req.user.id, organization_id);
     return res.status(200).json({
       success: true,
       data: contract,

@@ -1,9 +1,10 @@
 import { AppError } from '../../shared/errors.js';
+import { resolveTenantId } from '../../shared/tenant.js';
 import * as timeoffService from './timeoff.service.js';
 
 export async function listTypes(req, res, next) {
   try {
-    const types = await timeoffService.listTypes();
+    const types = await timeoffService.listTypes({ organization_id: resolveTenantId(req) });
     return res.status(200).json({ success: true, data: types });
   } catch (err) {
     next(err);
@@ -12,7 +13,7 @@ export async function listTypes(req, res, next) {
 
 export async function createType(req, res, next) {
   try {
-    const type = await timeoffService.createType(req.body, req.user.id);
+    const type = await timeoffService.createType(req.body, req.user.id, resolveTenantId(req));
     return res.status(201).json({ success: true, data: type });
   } catch (err) {
     next(err);
@@ -32,6 +33,7 @@ export async function listAllocations(req, res, next) {
       employee_id: targetEmployeeId,
       type_id,
       status,
+      organization_id: resolveTenantId(req),
     });
 
     return res.status(200).json({ success: true, data: allocations });
@@ -42,7 +44,7 @@ export async function listAllocations(req, res, next) {
 
 export async function createAllocation(req, res, next) {
   try {
-    const allocation = await timeoffService.createAllocation(req.body, req.user.id);
+    const allocation = await timeoffService.createAllocation(req.body, req.user.id, resolveTenantId(req));
     return res.status(201).json({ success: true, data: allocation });
   } catch (err) {
     next(err);
@@ -64,6 +66,7 @@ export async function listRequests(req, res, next) {
       status,
       date_from,
       date_to,
+      organization_id: resolveTenantId(req),
     });
 
     return res.status(200).json({ success: true, data: requests });
@@ -145,7 +148,7 @@ export async function getPendingApprovals(req, res, next) {
   try {
     const results = await timeoffService.getPendingApprovalsForManager(
       req.user,
-      req.user.organizationId
+      resolveTenantId(req)
     );
     return res.status(200).json({ success: true, data: results });
   } catch (err) {
@@ -165,7 +168,7 @@ export async function getLeaveBalanceReport(req, res, next) {
       department_id,
       type_id,
       status,
-      organization_id: req.user?.organizationId,
+      organization_id: resolveTenantId(req),
     });
     return res.status(200).json({ success: true, data: result });
   } catch (err) {
@@ -186,6 +189,7 @@ export async function getEmployeeLeaveLedger(req, res, next) {
       type_id,
       start_date,
       end_date,
+      organization_id: resolveTenantId(req),
     });
     return res.status(200).json({ success: true, data: result });
   } catch (err) {
@@ -198,7 +202,7 @@ export async function adjustLeaveBalance(req, res, next) {
     const result = await timeoffService.adjustLeaveBalance({
       ...req.body,
       actorId: req.user.id,
-      organization_id: req.user?.organizationId,
+      organization_id: resolveTenantId(req),
     });
     return res.status(200).json({ success: true, data: result });
   } catch (err) {
@@ -211,7 +215,7 @@ export async function adjustLeaveBalance(req, res, next) {
 export async function listLeavePolicies(req, res, next) {
   try {
     const policies = await timeoffService.listLeavePolicies({
-      organization_id: req.user?.organizationId,
+      organization_id: resolveTenantId(req),
     });
     return res.status(200).json({ success: true, data: policies });
   } catch (err) {
@@ -221,7 +225,7 @@ export async function listLeavePolicies(req, res, next) {
 
 export async function getLeavePolicy(req, res, next) {
   try {
-    const policy = await timeoffService.getLeavePolicyById(req.params.id);
+    const policy = await timeoffService.getLeavePolicyById(req.params.id, resolveTenantId(req));
     return res.status(200).json({ success: true, data: policy });
   } catch (err) {
     next(err);
@@ -231,7 +235,7 @@ export async function getLeavePolicy(req, res, next) {
 export async function createLeavePolicy(req, res, next) {
   try {
     const policy = await timeoffService.createLeavePolicy(
-      { ...req.body, organization_id: req.user?.organizationId },
+      { ...req.body, organization_id: resolveTenantId(req) },
       req.user.id
     );
     return res.status(201).json({ success: true, data: policy });
@@ -245,7 +249,8 @@ export async function updateLeavePolicy(req, res, next) {
     const policy = await timeoffService.updateLeavePolicy(
       req.params.id,
       req.body,
-      req.user.id
+      req.user.id,
+      resolveTenantId(req)
     );
     return res.status(200).json({ success: true, data: policy });
   } catch (err) {
@@ -255,7 +260,7 @@ export async function updateLeavePolicy(req, res, next) {
 
 export async function deleteLeavePolicy(req, res, next) {
   try {
-    await timeoffService.deleteLeavePolicy(req.params.id, req.user.id);
+    await timeoffService.deleteLeavePolicy(req.params.id, req.user.id, resolveTenantId(req));
     return res.status(200).json({ success: true, message: 'Policy deactivated' });
   } catch (err) {
     next(err);
@@ -275,7 +280,7 @@ export async function runLeaveAccrualScheduler(req, res, next) {
   try {
     const result = await timeoffService.runLeaveAccrualScheduler({
       target_month: req.body?.target_month,
-      organization_id: req.user?.organizationId,
+      organization_id: resolveTenantId(req),
       actorId: req.user.id,
     });
     return res.status(200).json({ success: true, data: result });

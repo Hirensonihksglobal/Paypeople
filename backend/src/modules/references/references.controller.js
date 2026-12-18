@@ -10,6 +10,7 @@ export async function listReferences(req, res, next) {
     const items = await refService.listEmployeeReferences({
       employeeId,
       includeArchived: req.query.include_archived === 'true',
+      user: req.user,
     });
     return res.status(200).json({ success: true, data: items });
   } catch (err) {

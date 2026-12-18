@@ -31,7 +31,7 @@ export default function OfflineBanner() {
               <WifiOff size={16} />
             </span>
             <span className="offline-banner__message">
-              <strong>Offline mode:</strong> You are currently disconnected. Changes will not be saved until connection is restored.
+              <strong>Offline mode:</strong> Viewing cached workspace data. Changes will save once connection is restored.
             </span>
             <button
               type="button"

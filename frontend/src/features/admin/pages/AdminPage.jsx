@@ -1,13 +1,12 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useSelector } from 'react-redux';
 import {
   ShieldCheck,
   Plus,
   Search,
   KeyRound,
   Edit2,
-  Trash2,
   X,
-  UserCheck,
   Briefcase,
   Activity,
   AlertCircle,
@@ -17,6 +16,9 @@ import {
   Clock,
   Eye,
   RefreshCw,
+  Mail,
+  Copy,
+  Ban,
 } from 'lucide-react';
 import { api } from '../../../lib/api.js';
 import Skeleton from '../../../components/ui/Skeleton.jsx';
@@ -39,14 +41,23 @@ function getInitials(name) {
 
 function formatRoleLabel(role) {
   switch (role) {
+    case 'ORG_OWNER':
+      return 'Organisation Owner';
+    case 'ORG_ADMIN':
+      return 'Organisation Admin';
+    case 'SYSTEM_ADMIN':
     case 'ADMIN':
-      return 'Administrator';
+      return 'System Administrator';
     case 'HR_PAYROLL_MANAGER':
       return 'HR Payroll Manager';
     case 'HR_PAYROLL_USER':
       return 'HR Payroll User';
     case 'HR_MANAGER':
       return 'HR Manager';
+    case 'ACCOUNTANT':
+      return 'Accountant';
+    case 'MANAGER':
+      return 'Manager';
     case 'EMPLOYEE':
       return 'Employee';
     case 'SYSTEM':
@@ -189,8 +200,16 @@ function renderAuditSummary(log) {
 
 export default function AdminPage() {
   const toast = useToast();
+  const currentUser = useSelector((s) => s.auth.user);
+  const isSuperAdmin = currentUser?.role === 'SYSTEM_ADMIN' || currentUser?.role === 'ADMIN';
 
   const [activeSection, setActiveSection] = useState('users');
+
+  const [invitations, setInvitations] = useState([]);
+  const [loadingInvites, setLoadingInvites] = useState(false);
+  const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
+  const [inviteForm, setInviteForm] = useState({ email: '', full_name: '', role: 'EMPLOYEE' });
+  const [generatedInviteUrl, setGeneratedInviteUrl] = useState('');
 
   const [usersList, setUsersList] = useState([]);
   const [employeesList, setEmployeesList] = useState([]);
@@ -294,8 +313,8 @@ export default function AdminPage() {
         const totalAll = res.data.meta.totalAll || total;
         const activeCount = res.data.meta.activeCount || 0;
         const activePercent = totalAll > 0 ? Math.round((activeCount / totalAll) * 100) : 100;
-        const admins = rc.ADMIN || 0;
-        const managers = (rc.HR_PAYROLL_MANAGER || 0) + (rc.HR_MANAGER || 0);
+        const admins = (rc.ORG_OWNER || 0) + (rc.ORG_ADMIN || 0) + (rc.ADMIN || 0);
+        const managers = (rc.HR_PAYROLL_MANAGER || 0) + (rc.HR_MANAGER || 0) + (rc.ACCOUNTANT || 0);
 
         setUserMetrics({
           total: totalAll,
@@ -383,6 +402,61 @@ export default function AdminPage() {
       fetchAuditLogs();
     }
   }, [activeSection, auditPagination.currentPage, auditPagination.pageSize, debouncedAuditSearch, auditEntityFilter]);
+
+  async function fetchInvitations() {
+    setLoadingInvites(true);
+    try {
+      const res = await api.get('/organizations/current/invitations');
+      setInvitations(res.data?.data || []);
+    } catch (err) {
+      toast.error(err.response?.data?.error?.message || 'Failed to load invitations');
+    } finally {
+      setLoadingInvites(false);
+    }
+  }
+
+  useEffect(() => {
+    if (activeSection === 'invites') {
+      fetchInvitations();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSection]);
+
+  async function handleCreateInvite(e) {
+    e.preventDefault();
+    setModalSubmitting(true);
+    setModalError('');
+    try {
+      const res = await api.post('/organizations/current/invitations', {
+        email: inviteForm.email.trim(),
+        full_name: inviteForm.full_name.trim() || undefined,
+        role: inviteForm.role,
+      });
+      const data = res.data?.data;
+      const invitePath = data?.invite_path || data?.invite_url;
+      if (invitePath) {
+        setGeneratedInviteUrl(`${window.location.origin}${invitePath}`);
+      }
+      toast.success(`Invitation created for ${inviteForm.email}`);
+      await fetchInvitations();
+    } catch (err) {
+      const msg = err.response?.data?.error?.message || 'Failed to create invitation';
+      setModalError(msg);
+      toast.error(msg);
+    } finally {
+      setModalSubmitting(false);
+    }
+  }
+
+  async function handleRevokeInvite(inviteId) {
+    try {
+      await api.delete(`/organizations/current/invitations/${inviteId}`);
+      toast.success('Invitation revoked');
+      await fetchInvitations();
+    } catch (err) {
+      toast.error(err.response?.data?.error?.message || 'Failed to revoke invitation');
+    }
+  }
 
   async function handleCreateUser(e) {
     e.preventDefault();
@@ -536,6 +610,19 @@ export default function AdminPage() {
               <Plus size={16} strokeWidth={2.5} />
               <span>New User</span>
             </button>
+          ) : activeSection === 'invites' ? (
+            <button
+              className="adm-header__btn-primary"
+              onClick={() => {
+                setInviteForm({ email: '', full_name: '', role: 'EMPLOYEE' });
+                setGeneratedInviteUrl('');
+                setModalError('');
+                setIsInviteModalOpen(true);
+              }}
+            >
+              <Mail size={16} strokeWidth={2.3} />
+              <span>Invite Staff</span>
+            </button>
           ) : (
             <button
               className="adm-header__btn-primary"
@@ -557,6 +644,15 @@ export default function AdminPage() {
           <Users size={16} />
           <span>User Accounts &amp; Access</span>
           <span className="adm-nav-tab__badge">{userMetrics.total}</span>
+        </button>
+
+        <button
+          className={`adm-nav-tab ${activeSection === 'invites' ? 'adm-nav-tab--active' : ''}`}
+          onClick={() => setActiveSection('invites')}
+        >
+          <Mail size={16} />
+          <span>Staff Invitations</span>
+          <span className="adm-nav-tab__badge">{invitations.filter((i) => i.status === 'PENDING').length}</span>
         </button>
 
         <button
@@ -631,10 +727,12 @@ export default function AdminPage() {
             <div className="adm-filter-bar__role-tabs">
               {[
                 { key: 'ALL', label: 'All Roles' },
-                { key: 'ADMIN', label: 'Admins' },
+                { key: 'ORG_OWNER', label: 'Owners' },
+                { key: 'ORG_ADMIN', label: 'Org Admins' },
                 { key: 'HR_PAYROLL_MANAGER', label: 'Payroll Managers' },
                 { key: 'HR_PAYROLL_USER', label: 'Payroll Users' },
                 { key: 'HR_MANAGER', label: 'HR Managers' },
+                { key: 'ACCOUNTANT', label: 'Accountants' },
                 { key: 'EMPLOYEE', label: 'Employees' },
               ].map((tab) => (
                 <button
@@ -814,6 +912,87 @@ export default function AdminPage() {
                 onPageSizeChange={userPagination.setPageSize}
                 itemLabel="users"
               />
+            </div>
+          )}
+        </>
+      )}
+
+      {activeSection === 'invites' && (
+        <>
+          {loadingInvites ? (
+            <div className="adm-table-card" style={{ padding: '1.5rem' }}>
+              <Skeleton count={4} height={42} />
+            </div>
+          ) : invitations.length === 0 ? (
+            <EmptyState
+              icon={<Mail size={34} />}
+              title="No staff invitations yet"
+              description="Send a secure invitation link to onboard HR managers, accountants, managers, or employees into your organisation."
+              actionLabel="Invite Staff Member"
+              onAction={() => {
+                setInviteForm({ email: '', full_name: '', role: 'EMPLOYEE' });
+                setGeneratedInviteUrl('');
+                setModalError('');
+                setIsInviteModalOpen(true);
+              }}
+            />
+          ) : (
+            <div className="adm-table-card">
+              <div className="adm-table-card__wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Invitee</th>
+                      <th>Role</th>
+                      <th>Status</th>
+                      <th>Expires</th>
+                      <th style={{ textAlign: 'right' }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {invitations.map((inv) => (
+                      <tr key={inv.id}>
+                        <td>
+                          <div style={{ display: 'flex', flexDirection: 'column' }}>
+                            <strong style={{ fontSize: '0.88rem', color: '#0f172a' }}>{inv.full_name || inv.email}</strong>
+                            <span style={{ fontSize: '0.78rem', color: '#64748b' }}>{inv.email}</span>
+                          </div>
+                        </td>
+                        <td>
+                          <span className="adm-role-pill">{formatRoleLabel(inv.role)}</span>
+                        </td>
+                        <td>
+                          <span
+                            className={`adm-status-pill ${
+                              inv.status === 'PENDING' || inv.status === 'ACCEPTED'
+                                ? 'adm-status-pill--active'
+                                : 'adm-status-pill--inactive'
+                            }`}
+                          >
+                            {inv.status}
+                          </span>
+                        </td>
+                        <td style={{ fontSize: '0.82rem', color: '#64748b' }}>
+                          {inv.expires_at ? new Date(inv.expires_at).toLocaleDateString() : '—'}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          {inv.status === 'PENDING' && (
+                            <button
+                              type="button"
+                              className="adm-actions-cell__btn"
+                              onClick={() => handleRevokeInvite(inv.id)}
+                              title="Revoke Invitation"
+                              style={{ color: '#dc2626' }}
+                            >
+                              <Ban size={15} />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </>
@@ -1137,7 +1316,11 @@ export default function AdminPage() {
                     <option value="HR_PAYROLL_USER">HR Payroll User (Compute, View)</option>
                     <option value="HR_PAYROLL_MANAGER">HR Payroll Manager (Approve, Pay)</option>
                     <option value="HR_MANAGER">HR Manager (Employees, Attendance, Leave)</option>
-                    <option value="ADMIN">System Administrator (Full Control)</option>
+                    <option value="ACCOUNTANT">Accountant (Payroll, Claims &amp; Reports)</option>
+                    <option value="MANAGER">Manager (Team Approvals)</option>
+                    <option value="ORG_ADMIN">Organisation Admin (Full Org Control)</option>
+                    <option value="ORG_OWNER">Organisation Owner</option>
+                    {isSuperAdmin && <option value="ADMIN">Platform System Administrator</option>}
                     <option value="EMPLOYEE">Employee (Self Service)</option>
                   </select>
                 </div>
@@ -1172,6 +1355,110 @@ export default function AdminPage() {
                   disabled={modalSubmitting}
                 >
                   {modalSubmitting ? 'Creating...' : 'Create User'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {isInviteModalOpen && (
+        <div className="adm-modal-backdrop" onClick={() => setIsInviteModalOpen(false)}>
+          <div className="adm-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="adm-modal__header">
+              <h2 className="adm-modal__header-title">Invite Staff to Organisation</h2>
+              <button className="adm-modal__header-close" onClick={() => setIsInviteModalOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleCreateInvite}>
+              <div className="adm-modal__body">
+                {modalError && (
+                  <div className="adm-modal__error-box">
+                    <AlertCircle size={16} />
+                    <span>{modalError}</span>
+                  </div>
+                )}
+
+                <div className="adm-modal__form-group">
+                  <label>Work Email</label>
+                  <input
+                    type="email"
+                    required
+                    value={inviteForm.email}
+                    onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })}
+                    placeholder="colleague@company.com"
+                  />
+                </div>
+
+                <div className="adm-modal__form-group">
+                  <label>Full Name (Optional)</label>
+                  <input
+                    type="text"
+                    value={inviteForm.full_name}
+                    onChange={(e) => setInviteForm({ ...inviteForm, full_name: e.target.value })}
+                    placeholder="e.g. Ananya Mehta"
+                  />
+                </div>
+
+                <div className="adm-modal__form-group">
+                  <label>Role in Organisation</label>
+                  <select
+                    value={inviteForm.role}
+                    onChange={(e) => setInviteForm({ ...inviteForm, role: e.target.value })}
+                  >
+                    <option value="EMPLOYEE">Employee (Self Service)</option>
+                    <option value="MANAGER">Manager (Team Approvals)</option>
+                    <option value="ACCOUNTANT">Accountant (Payroll &amp; Reports)</option>
+                    <option value="HR_MANAGER">HR Manager</option>
+                    <option value="HR_PAYROLL_USER">HR Payroll User</option>
+                    <option value="HR_PAYROLL_MANAGER">HR Payroll Manager</option>
+                    <option value="ORG_ADMIN">Organisation Admin</option>
+                  </select>
+                </div>
+
+                {generatedInviteUrl && (
+                  <div
+                    style={{
+                      background: '#ecfdf5',
+                      border: '1px solid #a7f3d0',
+                      borderRadius: '10px',
+                      padding: '0.85rem',
+                      marginTop: '0.75rem',
+                    }}
+                  >
+                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#065f46', marginBottom: '0.35rem' }}>
+                      Invitation Link Ready (expires in 7 days)
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                      <input
+                        type="text"
+                        readOnly
+                        value={generatedInviteUrl}
+                        style={{ flex: 1, fontSize: '0.78rem', padding: '0.45rem 0.6rem' }}
+                      />
+                      <button
+                        type="button"
+                        className="adm-header__btn-primary"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(generatedInviteUrl);
+                          toast.success('Invite link copied!');
+                        }}
+                      >
+                        <Copy size={14} />
+                        <span>Copy</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="adm-modal__footer">
+                <button type="button" className="adm-modal__footer-cancel" onClick={() => setIsInviteModalOpen(false)}>
+                  Close
+                </button>
+                <button type="submit" className="adm-modal__footer-save" disabled={modalSubmitting}>
+                  {modalSubmitting ? 'Sending...' : 'Generate Invite Link'}
                 </button>
               </div>
             </form>
@@ -1220,7 +1507,11 @@ export default function AdminPage() {
                     <option value="HR_PAYROLL_USER">HR Payroll User (Compute, View)</option>
                     <option value="HR_PAYROLL_MANAGER">HR Payroll Manager (Approve, Pay)</option>
                     <option value="HR_MANAGER">HR Manager (Employees, Attendance, Leave)</option>
-                    <option value="ADMIN">System Administrator (Full Control)</option>
+                    <option value="ACCOUNTANT">Accountant (Payroll, Claims &amp; Reports)</option>
+                    <option value="MANAGER">Manager (Team Approvals)</option>
+                    <option value="ORG_ADMIN">Organisation Admin (Full Org Control)</option>
+                    <option value="ORG_OWNER">Organisation Owner</option>
+                    {isSuperAdmin && <option value="ADMIN">Platform System Administrator</option>}
                     <option value="EMPLOYEE">Employee (Self Service)</option>
                   </select>
                 </div>

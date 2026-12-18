@@ -1,6 +1,7 @@
 import React from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useSelector } from 'react-redux';
+import { saveReturnPath } from '../../lib/navigation.js';
 
 export default function RequireAuth() {
   const { user, status } = useSelector((s) => s.auth);
@@ -26,8 +27,8 @@ export default function RequireAuth() {
   }
 
   if (!user) {
-    const returnTo = encodeURIComponent(location.pathname + location.search);
-    return <Navigate to={`/login?return_to=${returnTo}`} state={{ from: location }} replace />;
+    saveReturnPath(location.pathname + location.search);
+    return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
   return <Outlet />;

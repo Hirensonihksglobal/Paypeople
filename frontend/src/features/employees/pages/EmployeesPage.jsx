@@ -52,7 +52,7 @@ export default function EmployeesPage() {
   const [customValues, setCustomValues] = useState({});
   const [loading, setLoading] = useState(true);
 
-  const [viewMode, setViewMode] = useState('kanban'); // 'kanban' | 'list'
+  const [viewMode, setViewMode] = useState('list'); // 'list' | 'kanban' | 'tree'
   const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'ACTIVE' | 'ON_LEAVE' | 'SUSPENDED' | 'TERMINATED'
   const [searchQuery, setSearchQuery] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('all');
@@ -369,23 +369,8 @@ export default function EmployeesPage() {
             </button>
           </div>
 
-          {/* View Mode Switcher (Kanban / List) */}
+          {/* View Mode Switcher (List / Kanban / Tree) */}
           <div className="emp-header__view-switch" role="group" aria-label="View switcher">
-            <button
-              className={`emp-header__switch-btn ${viewMode === 'kanban' ? 'emp-header__switch-btn--active' : ''}`}
-              onClick={() => setViewMode('kanban')}
-              aria-pressed={viewMode === 'kanban'}
-              title="Kanban Board View"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="3" width="7" height="7" rx="1" />
-                <rect x="14" y="3" width="7" height="7" rx="1" />
-                <rect x="14" y="14" width="7" height="7" rx="1" />
-                <rect x="3" y="14" width="7" height="7" rx="1" />
-              </svg>
-              <span>Kanban</span>
-            </button>
-
             <button
               className={`emp-header__switch-btn ${viewMode === 'list' ? 'emp-header__switch-btn--active' : ''}`}
               onClick={() => setViewMode('list')}
@@ -401,6 +386,21 @@ export default function EmployeesPage() {
                 <line x1="3" y1="18" x2="3.01" y2="18" />
               </svg>
               <span>List</span>
+            </button>
+
+            <button
+              className={`emp-header__switch-btn ${viewMode === 'kanban' ? 'emp-header__switch-btn--active' : ''}`}
+              onClick={() => setViewMode('kanban')}
+              aria-pressed={viewMode === 'kanban'}
+              title="Kanban Board View"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1" />
+                <rect x="14" y="3" width="7" height="7" rx="1" />
+                <rect x="14" y="14" width="7" height="7" rx="1" />
+                <rect x="3" y="14" width="7" height="7" rx="1" />
+              </svg>
+              <span>Kanban</span>
             </button>
 
             <button

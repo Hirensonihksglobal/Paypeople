@@ -10,9 +10,9 @@ function formatDate(date) {
   return String(date);
 }
 
-export async function dispatchPayrunPayslips(payrunId, actorId) {
-  const payrun = await prisma.payrun.findUnique({
-    where: { id: payrunId },
+export async function dispatchPayrunPayslips(payrunId, actorId, organizationId = null) {
+  const payrun = await prisma.payrun.findFirst({
+    where: { id: payrunId, ...(organizationId ? { organizationId } : {}) },
     include: {
       payslips: {
         include: {

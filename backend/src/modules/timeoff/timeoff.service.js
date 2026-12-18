@@ -64,17 +64,23 @@ const formatRequest = (r) => ({
 });
 
 // --- Leave Types ---
-export async function listTypes() {
+export async function listTypes({ organization_id } = {}) {
   const types = await prisma.timeOffType.findMany({
-    where: { isActive: true },
+    where: {
+      isActive: true,
+      ...(organization_id ? { organizationId: organization_id } : {}),
+    },
     orderBy: { name: 'asc' },
   });
   return types.map(formatType);
 }
 
-export async function createType(data, actorId) {
+export async function createType(data, actorId, organization_id = null) {
   const existing = await prisma.timeOffType.findFirst({
-    where: { OR: [{ code: data.code }, { name: data.name }] },
+    where: {
+      ...(organization_id ? { organizationId: organization_id } : {}),
+      OR: [{ code: data.code }, { name: data.name }],
+    },
   });
   if (existing) {
     throw new AppError(409, 'DUPLICATE', 'Time off type name or code already exists');
@@ -82,6 +88,7 @@ export async function createType(data, actorId) {
 
   const type = await prisma.timeOffType.create({
     data: {
+      organizationId: organization_id || null,
       name: data.name,
       code: data.code,
       unit: data.unit,
@@ -104,11 +111,14 @@ export async function createType(data, actorId) {
 }
 
 // --- Allocations ---
-export async function listAllocations({ employee_id, type_id, status } = {}) {
+export async function listAllocations({ employee_id, type_id, status, organization_id } = {}) {
   const where = {};
   if (employee_id) where.employeeId = employee_id;
   if (type_id) where.typeId = type_id;
   if (status) where.status = status;
+  if (organization_id) {
+    where.employee = { organizationId: organization_id };
+  }
 
   const allocations = await prisma.timeOffAllocation.findMany({
     where,
@@ -122,15 +132,20 @@ export async function listAllocations({ employee_id, type_id, status } = {}) {
   return allocations.map(formatAllocation);
 }
 
-export async function createAllocation(data, actorId) {
+export async function createAllocation(data, actorId, organization_id = null) {
   const employee = await prisma.employee.findUnique({ where: { id: data.employee_id } });
-  if (!employee) throw new AppError(404, 'NOT_FOUND', 'Employee not found');
+  if (!employee || (organization_id && employee.organizationId !== organization_id)) {
+    throw new AppError(404, 'NOT_FOUND', 'Employee not found');
+  }
 
   const type = await prisma.timeOffType.findUnique({ where: { id: data.type_id } });
-  if (!type) throw new AppError(404, 'NOT_FOUND', 'Time off type not found');
+  if (!type || (organization_id && type.organizationId && type.organizationId !== organization_id)) {
+    throw new AppError(404, 'NOT_FOUND', 'Time off type not found');
+  }
 
   const allocation = await prisma.timeOffAllocation.create({
     data: {
+      organizationId: employee.organizationId || organization_id,
       employeeId: data.employee_id,
       typeId: data.type_id,
       validFrom: new Date(data.valid_from),
@@ -157,11 +172,14 @@ export async function createAllocation(data, actorId) {
 }
 
 // --- Requests ---
-export async function listRequests({ employee_id, type_id, status, date_from, date_to } = {}) {
+export async function listRequests({ employee_id, type_id, status, date_from, date_to, organization_id } = {}) {
   const where = {};
   if (employee_id) where.employeeId = employee_id;
   if (type_id) where.typeId = type_id;
   if (status) where.status = status;
+  if (organization_id) {
+    where.employee = { organizationId: organization_id };
+  }
 
   if (date_from || date_to) {
     if (date_from) where.dateFrom = { gte: new Date(date_from) };
@@ -205,10 +223,14 @@ export async function createRequest(data, actor) {
     where: { id: data.employee_id },
     include: { workingSchedule: { include: { lines: true } } },
   });
-  if (!employee) throw new AppError(404, 'NOT_FOUND', 'Employee not found');
+  if (!employee || (actor?.organizationId && employee.organizationId !== actor.organizationId)) {
+    throw new AppError(404, 'NOT_FOUND', 'Employee not found');
+  }
 
   const type = await prisma.timeOffType.findUnique({ where: { id: data.type_id } });
-  if (!type) throw new AppError(404, 'NOT_FOUND', 'Time off type not found');
+  if (!type || (type.organizationId && type.organizationId !== employee.organizationId)) {
+    throw new AppError(404, 'NOT_FOUND', 'Time off type not found');
+  }
   if (!type.allowsRequest) {
     throw new AppError(400, 'VALIDATION_ERROR', 'This time off type does not accept employee requests');
   }
@@ -267,6 +289,7 @@ export async function createRequest(data, actor) {
 
   const request = await prisma.timeOffRequest.create({
     data: {
+      organizationId: employee.organizationId,
       employeeId: data.employee_id,
       typeId: data.type_id,
       dateFrom,
@@ -344,7 +367,7 @@ export async function approveRequest(id, approverUser) {
     },
   });
 
-  if (!request) {
+  if (!request || (approverUser.organizationId && request.employee?.organizationId !== approverUser.organizationId && approverUser.role !== 'SYSTEM_ADMIN')) {
     throw new AppError(404, 'NOT_FOUND', 'Time off request not found');
   }
 
@@ -353,7 +376,7 @@ export async function approveRequest(id, approverUser) {
   }
 
   // Manager authorization check: regular manager can only approve direct reports
-  const isHighRole = ['ADMIN', 'HR_MANAGER', 'HR_PAYROLL_MANAGER', 'SYSTEM_ADMIN'].includes(approverUser.role);
+  const isHighRole = ['ORG_OWNER', 'ORG_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_PAYROLL_MANAGER', 'SYSTEM_ADMIN'].includes(approverUser.role);
   if (!isHighRole) {
     if (!approverUser.employee_id || request.employee.managerId !== approverUser.employee_id) {
       throw new AppError(403, 'FORBIDDEN', 'You can only approve leave requests for your direct reports');
@@ -467,6 +490,7 @@ export async function approveRequest(id, approverUser) {
             note: `Approved Leave: ${request.type.name}`,
           },
           create: {
+            organizationId: request.employee?.organizationId,
             employeeId: request.employeeId,
             attendanceDate: attDate,
             checkIn: attDate,
@@ -528,7 +552,7 @@ export async function refuseRequest(id, approverUser, refusalReason) {
       },
     },
   });
-  if (!request) {
+  if (!request || (approverUser.organizationId && request.employee?.organizationId !== approverUser.organizationId && approverUser.role !== 'SYSTEM_ADMIN')) {
     throw new AppError(404, 'NOT_FOUND', 'Time off request not found');
   }
 
@@ -536,7 +560,7 @@ export async function refuseRequest(id, approverUser, refusalReason) {
     throw new AppError(403, 'FORBIDDEN', 'You cannot refuse your own leave request');
   }
 
-  const isHighRole = ['ADMIN', 'HR_MANAGER', 'HR_PAYROLL_MANAGER', 'SYSTEM_ADMIN'].includes(approverUser.role);
+  const isHighRole = ['ORG_OWNER', 'ORG_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_PAYROLL_MANAGER', 'SYSTEM_ADMIN'].includes(approverUser.role);
   if (!isHighRole) {
     if (!approverUser.employee_id || request.employee.managerId !== approverUser.employee_id) {
       throw new AppError(403, 'FORBIDDEN', 'You can only review leave requests for your direct reports');
@@ -609,7 +633,7 @@ export async function cancelRequest(id, actorUser, cancelReason) {
         employee: { select: { id: true, firstName: true, lastName: true, organizationId: true } },
       },
     });
-    if (!request) {
+    if (!request || (actorUser.organizationId && request.employee?.organizationId !== actorUser.organizationId && actorUser.role !== 'SYSTEM_ADMIN')) {
       throw new AppError(404, 'NOT_FOUND', 'Time off request not found');
     }
     if (actorUser.role === 'EMPLOYEE' && request.employeeId !== actorUser.employee_id) {
@@ -699,7 +723,7 @@ export async function cancelRequest(id, actorUser, cancelReason) {
 // ─── MANAGER APPROVAL WORKFLOW ────────────────────────────────────────────────
 
 export async function getPendingApprovalsForManager(user, organizationId) {
-  const isHighRole = ['ADMIN', 'HR_MANAGER', 'HR_PAYROLL_MANAGER', 'SYSTEM_ADMIN'].includes(user.role);
+  const isHighRole = ['ORG_OWNER', 'ORG_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_PAYROLL_MANAGER', 'SYSTEM_ADMIN'].includes(user.role);
 
   let where = { status: 'TO_APPROVE' };
 
@@ -708,11 +732,12 @@ export async function getPendingApprovalsForManager(user, organizationId) {
       return [];
     }
     // Only direct reports of this manager
-    where.employee = { managerId: user.employee_id };
-  } else if (organizationId) {
     where.employee = {
-      OR: [{ organizationId }, { organizationId: null }],
+      managerId: user.employee_id,
+      ...(organizationId ? { organizationId } : {}),
     };
+  } else if (organizationId) {
+    where.employee = { organizationId };
   }
 
   const requests = await prisma.timeOffRequest.findMany({
@@ -809,7 +834,7 @@ export async function getLeaveBalanceReport({
   if (status) empWhere.status = status;
   else empWhere.status = { not: 'TERMINATED' };
   if (organization_id) {
-    empWhere.OR = [{ organizationId: organization_id }, { organizationId: null }];
+    empWhere.organizationId = organization_id;
   }
 
   const employees = await prisma.employee.findMany({
@@ -822,6 +847,7 @@ export async function getLeaveBalanceReport({
   });
 
   const typeWhere = { isActive: true };
+  if (organization_id) typeWhere.organizationId = organization_id;
   if (type_id) typeWhere.id = type_id;
   const leaveTypes = await prisma.timeOffType.findMany({
     where: typeWhere,
@@ -961,7 +987,7 @@ export async function getLeaveBalanceReport({
   };
 }
 
-export async function getEmployeeLeaveLedger(employeeId, { type_id, start_date, end_date } = {}) {
+export async function getEmployeeLeaveLedger(employeeId, { type_id, start_date, end_date, organization_id } = {}) {
   const employee = await prisma.employee.findUnique({
     where: { id: employeeId },
     include: {
@@ -970,7 +996,9 @@ export async function getEmployeeLeaveLedger(employeeId, { type_id, start_date, 
       leavePolicy: true,
     },
   });
-  if (!employee) throw new AppError(404, 'NOT_FOUND', 'Employee not found');
+  if (!employee || (organization_id && employee.organizationId !== organization_id)) {
+    throw new AppError(404, 'NOT_FOUND', 'Employee not found');
+  }
 
   const where = { employeeId };
   if (type_id) where.typeId = type_id;
@@ -1024,10 +1052,14 @@ export async function adjustLeaveBalance({
   organization_id,
 }) {
   const employee = await prisma.employee.findUnique({ where: { id: employee_id } });
-  if (!employee) throw new AppError(404, 'NOT_FOUND', 'Employee not found');
+  if (!employee || (organization_id && employee.organizationId !== organization_id)) {
+    throw new AppError(404, 'NOT_FOUND', 'Employee not found');
+  }
 
   const type = await prisma.timeOffType.findUnique({ where: { id: type_id } });
-  if (!type) throw new AppError(404, 'NOT_FOUND', 'Time off type not found');
+  if (!type || (organization_id && type.organizationId && type.organizationId !== organization_id)) {
+    throw new AppError(404, 'NOT_FOUND', 'Time off type not found');
+  }
 
   return prisma.$transaction(async (tx) => {
     // Find latest ledger entry to compute balanceAfter
@@ -1141,7 +1173,7 @@ export async function listLeavePolicies({ organization_id } = {}) {
   }));
 }
 
-export async function getLeavePolicyById(id) {
+export async function getLeavePolicyById(id, organization_id = null) {
   const policy = await prisma.leavePolicy.findUnique({
     where: { id },
     include: {
@@ -1150,7 +1182,9 @@ export async function getLeavePolicyById(id) {
       },
     },
   });
-  if (!policy) throw new AppError(404, 'NOT_FOUND', 'Leave policy not found');
+  if (!policy || (organization_id && policy.organizationId && policy.organizationId !== organization_id)) {
+    throw new AppError(404, 'NOT_FOUND', 'Leave policy not found');
+  }
   return {
     ...policy,
     accrual_amount: Number(policy.accrualAmount),
@@ -1163,7 +1197,10 @@ export async function getLeavePolicyById(id) {
 export async function createLeavePolicy(data, actorId) {
   if (data.is_default) {
     await prisma.leavePolicy.updateMany({
-      where: { isDefault: true },
+      where: {
+        isDefault: true,
+        ...(data.organization_id ? { organizationId: data.organization_id } : {}),
+      },
       data: { isDefault: false },
     });
   }
@@ -1203,13 +1240,19 @@ export async function createLeavePolicy(data, actorId) {
   return getLeavePolicyById(policy.id);
 }
 
-export async function updateLeavePolicy(id, data, actorId) {
+export async function updateLeavePolicy(id, data, actorId, organization_id = null) {
   const existing = await prisma.leavePolicy.findUnique({ where: { id } });
-  if (!existing) throw new AppError(404, 'NOT_FOUND', 'Leave policy not found');
+  if (!existing || (organization_id && existing.organizationId && existing.organizationId !== organization_id)) {
+    throw new AppError(404, 'NOT_FOUND', 'Leave policy not found');
+  }
 
   if (data.is_default) {
     await prisma.leavePolicy.updateMany({
-      where: { isDefault: true, id: { not: id } },
+      where: {
+        isDefault: true,
+        id: { not: id },
+        ...(existing.organizationId ? { organizationId: existing.organizationId } : {}),
+      },
       data: { isDefault: false },
     });
   }
@@ -1249,9 +1292,11 @@ export async function updateLeavePolicy(id, data, actorId) {
   return getLeavePolicyById(updated.id);
 }
 
-export async function deleteLeavePolicy(id, actorId) {
+export async function deleteLeavePolicy(id, actorId, organization_id = null) {
   const policy = await prisma.leavePolicy.findUnique({ where: { id } });
-  if (!policy) throw new AppError(404, 'NOT_FOUND', 'Leave policy not found');
+  if (!policy || (organization_id && policy.organizationId && policy.organizationId !== organization_id)) {
+    throw new AppError(404, 'NOT_FOUND', 'Leave policy not found');
+  }
 
   await prisma.leavePolicy.update({
     where: { id },
@@ -1418,11 +1463,11 @@ export async function runLeaveAccrualScheduler({ target_month, organization_id, 
 
   // Find Privilege Leave or default leave type to accrue
   let leaveType = await prisma.timeOffType.findFirst({
-    where: { code: 'PL', isActive: true },
+    where: { code: 'PL', isActive: true, ...(organization_id ? { organizationId: organization_id } : {}) },
   });
   if (!leaveType) {
     leaveType = await prisma.timeOffType.findFirst({
-      where: { requiresAllocation: true, isActive: true },
+      where: { requiresAllocation: true, isActive: true, ...(organization_id ? { organizationId: organization_id } : {}) },
     });
   }
   if (!leaveType) {
@@ -1432,7 +1477,7 @@ export async function runLeaveAccrualScheduler({ target_month, organization_id, 
   // Active employees
   const empWhere = { status: 'ACTIVE' };
   if (organization_id) {
-    empWhere.OR = [{ organizationId: organization_id }, { organizationId: null }];
+    empWhere.organizationId = organization_id;
   }
   const employees = await prisma.employee.findMany({
     where: empWhere,
@@ -1440,7 +1485,7 @@ export async function runLeaveAccrualScheduler({ target_month, organization_id, 
   });
 
   const defaultPolicy = await prisma.leavePolicy.findFirst({
-    where: { isDefault: true, isActive: true },
+    where: { isDefault: true, isActive: true, ...(organization_id ? { organizationId: organization_id } : {}) },
   });
 
   const results = {
@@ -1451,88 +1496,121 @@ export async function runLeaveAccrualScheduler({ target_month, organization_id, 
     items: [],
   };
 
-  await prisma.$transaction(async (tx) => {
-    for (const emp of employees) {
-      results.processed += 1;
-      const policy = emp.leavePolicy || defaultPolicy;
-      if (!policy) continue;
+  const empIds = employees.map((e) => e.id);
+  const refIds = empIds.map((id) => `ACCRUAL-${targetMonthStr}-${id}-${leaveType.code}`);
 
-      // Waiting period check
-      const waitingPeriodEnd = new Date(emp.hireDate);
-      waitingPeriodEnd.setMonth(waitingPeriodEnd.getMonth() + policy.waitingPeriodMonths);
+  const [existingLedgers, latestLedgers, approvedAllocs] = empIds.length
+    ? await Promise.all([
+        prisma.leaveLedger.findMany({
+          where: { referenceId: { in: refIds } },
+          select: { referenceId: true },
+        }),
+        prisma.leaveLedger.findMany({
+          where: { employeeId: { in: empIds }, typeId: leaveType.id },
+          orderBy: [{ transactionDate: 'desc' }, { createdAt: 'desc' }],
+          select: { employeeId: true, balanceAfter: true },
+        }),
+        prisma.timeOffAllocation.findMany({
+          where: { employeeId: { in: empIds }, typeId: leaveType.id, status: 'APPROVED' },
+          select: { id: true, employeeId: true },
+        }),
+      ])
+    : [[], [], []];
 
-      if (targetMonthEnd < waitingPeriodEnd) {
-        results.skippedWaitingPeriod += 1;
-        results.items.push({
-          employeeCode: emp.employeeCode,
-          employeeName: `${emp.firstName} ${emp.lastName}`,
-          status: 'SKIPPED',
-          reason: `In waiting period until ${waitingPeriodEnd.toISOString().slice(0, 10)}`,
-        });
-        continue;
-      }
+  const existingRefSet = new Set(existingLedgers.map((l) => l.referenceId));
+  const latestBalByEmp = new Map();
+  for (const l of latestLedgers) {
+    if (!latestBalByEmp.has(l.employeeId)) {
+      latestBalByEmp.set(l.employeeId, Number(l.balanceAfter));
+    }
+  }
+  const allocIdByEmp = new Map();
+  for (const a of approvedAllocs) {
+    if (!allocIdByEmp.has(a.employeeId)) {
+      allocIdByEmp.set(a.employeeId, a.id);
+    }
+  }
 
-      // Idempotency check: see if accrual already ran for this targetMonth
-      const refId = `ACCRUAL-${targetMonthStr}-${emp.id}-${leaveType.code}`;
-      const existingLedger = await tx.leaveLedger.findFirst({
-        where: { referenceId: refId },
-      });
+  const ledgerRowsToCreate = [];
+  const allocIncrements = [];
 
-      if (existingLedger) {
-        results.skippedAlreadyCredited += 1;
-        results.items.push({
-          employeeCode: emp.employeeCode,
-          employeeName: `${emp.firstName} ${emp.lastName}`,
-          status: 'SKIPPED',
-          reason: `Accrual already processed for ${targetMonthStr}`,
-        });
-        continue;
-      }
+  for (const emp of employees) {
+    results.processed += 1;
+    const policy = emp.leavePolicy || defaultPolicy;
+    if (!policy) continue;
 
-      const accrualAmount = Number(policy.accrualAmount);
+    // Waiting period check
+    const waitingPeriodEnd = new Date(emp.hireDate);
+    waitingPeriodEnd.setMonth(waitingPeriodEnd.getMonth() + policy.waitingPeriodMonths);
 
-      // Current balance
-      const lastLedger = await tx.leaveLedger.findFirst({
-        where: { employeeId: emp.id, typeId: leaveType.id },
-        orderBy: [{ transactionDate: 'desc' }, { createdAt: 'desc' }],
-      });
-      const previousBal = lastLedger ? Number(lastLedger.balanceAfter) : 0;
-      const newBal = previousBal + accrualAmount;
-
-      // Create ledger entry
-      await tx.leaveLedger.create({
-        data: {
-          organizationId: emp.organizationId || organization_id,
-          employeeId: emp.id,
-          typeId: leaveType.id,
-          transactionDate: targetMonthEnd,
-          transactionType: 'ACCRUAL',
-          amount: accrualAmount,
-          balanceAfter: newBal,
-          referenceId: refId,
-          notes: `Monthly leave accrual for ${targetMonthStr} under policy: ${policy.name}`,
-        },
-      });
-
-      // Increment allocation
-      const alloc = await tx.timeOffAllocation.findFirst({
-        where: { employeeId: emp.id, typeId: leaveType.id, status: 'APPROVED' },
-      });
-      if (alloc) {
-        await tx.timeOffAllocation.update({
-          where: { id: alloc.id },
-          data: { allocatedDays: { increment: accrualAmount } },
-        });
-      }
-
-      results.accrued += 1;
+    if (targetMonthEnd < waitingPeriodEnd) {
+      results.skippedWaitingPeriod += 1;
       results.items.push({
         employeeCode: emp.employeeCode,
         employeeName: `${emp.firstName} ${emp.lastName}`,
-        status: 'ACCRUED',
-        amount: accrualAmount,
-        newBalance: newBal,
+        status: 'SKIPPED',
+        reason: `In waiting period until ${waitingPeriodEnd.toISOString().slice(0, 10)}`,
       });
+      continue;
+    }
+
+    // Idempotency check
+    const refId = `ACCRUAL-${targetMonthStr}-${emp.id}-${leaveType.code}`;
+    if (existingRefSet.has(refId)) {
+      results.skippedAlreadyCredited += 1;
+      results.items.push({
+        employeeCode: emp.employeeCode,
+        employeeName: `${emp.firstName} ${emp.lastName}`,
+        status: 'SKIPPED',
+        reason: `Accrual already processed for ${targetMonthStr}`,
+      });
+      continue;
+    }
+
+    const accrualAmount = Number(policy.accrualAmount);
+    const previousBal = latestBalByEmp.get(emp.id) ?? 0;
+    const newBal = previousBal + accrualAmount;
+
+    ledgerRowsToCreate.push({
+      organizationId: emp.organizationId || organization_id,
+      employeeId: emp.id,
+      typeId: leaveType.id,
+      transactionDate: targetMonthEnd,
+      transactionType: 'ACCRUAL',
+      amount: accrualAmount,
+      balanceAfter: newBal,
+      referenceId: refId,
+      notes: `Monthly leave accrual for ${targetMonthStr} under policy: ${policy.name}`,
+    });
+
+    const allocId = allocIdByEmp.get(emp.id);
+    if (allocId) {
+      allocIncrements.push({ id: allocId, amount: accrualAmount });
+    }
+
+    results.accrued += 1;
+    results.items.push({
+      employeeCode: emp.employeeCode,
+      employeeName: `${emp.firstName} ${emp.lastName}`,
+      status: 'ACCRUED',
+      amount: accrualAmount,
+      newBalance: newBal,
+    });
+  }
+
+  await prisma.$transaction(async (tx) => {
+    if (ledgerRowsToCreate.length > 0) {
+      await tx.leaveLedger.createMany({ data: ledgerRowsToCreate });
+    }
+    if (allocIncrements.length > 0) {
+      await Promise.all(
+        allocIncrements.map((item) =>
+          tx.timeOffAllocation.update({
+            where: { id: item.id },
+            data: { allocatedDays: { increment: item.amount } },
+          })
+        )
+      );
     }
 
     await writeAudit(tx, {
@@ -1541,7 +1619,7 @@ export async function runLeaveAccrualScheduler({ target_month, organization_id, 
       entity: 'leave_ledger',
       payload: { target_month: targetMonthStr, accrued_count: results.accrued },
     });
-  });
+  }, { maxWait: 15000, timeout: 60000 });
 
   return results;
 }

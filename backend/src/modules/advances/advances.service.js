@@ -30,6 +30,7 @@ export async function listAdvances(orgId, options = {}) {
 
   const isHrOrAdmin = [
     'ADMIN',
+    'ORG_OWNER',
     'ORG_ADMIN',
     'SYSTEM_ADMIN',
     'HR_MANAGER',
@@ -167,6 +168,7 @@ export async function getAdvanceById(orgId, advanceId, user) {
 
   const isHrOrAdmin = [
     'ADMIN',
+    'ORG_OWNER',
     'ORG_ADMIN',
     'SYSTEM_ADMIN',
     'HR_MANAGER',
@@ -316,7 +318,7 @@ export async function managerAction(orgId, advanceId, actionData, user) {
     throw new AppError(404, 'NOT_FOUND', 'Advance request not found.');
   }
 
-  const isHrOrAdmin = ['ADMIN', 'ORG_ADMIN', 'SYSTEM_ADMIN', 'HR_MANAGER'].includes(user?.role);
+  const isHrOrAdmin = ['ADMIN', 'ORG_OWNER', 'ORG_ADMIN', 'SYSTEM_ADMIN', 'HR_MANAGER'].includes(user?.role);
   const isDirectManager = user?.employee_id && user.employee_id === advance.employee.managerId;
 
   if (!isHrOrAdmin && !isDirectManager) {
@@ -406,7 +408,7 @@ export async function managerAction(orgId, advanceId, actionData, user) {
       const financeUsers = await prisma.user.findMany({
         where: {
           organizationId: orgId,
-          role: { in: ['ADMIN', 'ORG_ADMIN', 'HR_PAYROLL_MANAGER', 'HR_PAYROLL_USER', 'SYSTEM_ADMIN'] },
+          role: { in: ['ADMIN', 'ORG_OWNER', 'ORG_ADMIN', 'HR_PAYROLL_MANAGER', 'HR_PAYROLL_USER', 'ACCOUNTANT', 'SYSTEM_ADMIN'] },
           isActive: true,
         },
       });
@@ -445,10 +447,12 @@ export async function financeAction(orgId, advanceId, actionData, user) {
 
   const isFinanceOrAdmin = [
     'ADMIN',
+    'ORG_OWNER',
     'ORG_ADMIN',
     'SYSTEM_ADMIN',
     'HR_PAYROLL_MANAGER',
     'HR_PAYROLL_USER',
+    'ACCOUNTANT',
     'HR_MANAGER',
   ].includes(user?.role);
 
@@ -536,10 +540,12 @@ export async function disburseAdvance(orgId, advanceId, disburseData, user) {
 
   const isFinanceOrAdmin = [
     'ADMIN',
+    'ORG_OWNER',
     'ORG_ADMIN',
     'SYSTEM_ADMIN',
     'HR_PAYROLL_MANAGER',
     'HR_PAYROLL_USER',
+    'ACCOUNTANT',
     'HR_MANAGER',
   ].includes(user?.role);
 
@@ -648,10 +654,12 @@ export async function repayInstallment(orgId, advanceId, repayData, user) {
 
   const isFinanceOrAdmin = [
     'ADMIN',
+    'ORG_OWNER',
     'ORG_ADMIN',
     'SYSTEM_ADMIN',
     'HR_PAYROLL_MANAGER',
     'HR_PAYROLL_USER',
+    'ACCOUNTANT',
     'HR_MANAGER',
   ].includes(user?.role);
 

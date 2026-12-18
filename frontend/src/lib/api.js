@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { store } from '../store/store.js';
 import { logoutSuccess } from '../store/slices/authSlice.js';
+import { navigateClient, saveReturnPath, setSessionExpiredFlag } from './navigation.js';
 
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || '/api/v1',
@@ -19,15 +20,20 @@ api.interceptors.response.use(
       store.dispatch(logoutSuccess());
 
       if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('paypeople:clear-offline-cache'));
         const path = window.location.pathname;
-        // Don't loop redirect if already on login or landing page
-        if (path !== '/login' && path !== '/' && !isRedirecting) {
+        // Don't loop redirect if already on login, session-expired, or landing page
+        if (path !== '/login' && path !== '/session-expired' && path !== '/' && !isRedirecting) {
           isRedirecting = true;
-          const returnTo = encodeURIComponent(path + window.location.search);
+          saveReturnPath(path + window.location.search);
+          setSessionExpiredFlag();
           setTimeout(() => {
-            window.location.replace(`/login?session_expired=1&return_to=${returnTo}`);
+            navigateClient('/session-expired', {
+              replace: true,
+              state: { sessionExpired: true, fromPath: path + window.location.search },
+            });
             isRedirecting = false;
-          }, 150);
+          }, 80);
         }
       }
       return Promise.reject(error);

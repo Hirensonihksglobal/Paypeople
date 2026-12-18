@@ -1,4 +1,17 @@
 import { useState, useEffect, useCallback } from 'react';
+import { api } from '../lib/api.js';
+
+function getHealthUrl() {
+  const base = api.defaults.baseURL || '/api/v1';
+  if (base.startsWith('http')) {
+    try {
+      return `${new URL(base).origin}/api/health`;
+    } catch {
+      return '/api/health';
+    }
+  }
+  return '/api/health';
+}
 
 /**
  * useOnlineStatus hook
@@ -20,7 +33,7 @@ export function useOnlineStatus() {
       // Ping the lightweight health endpoint with cache buster and short timeout
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 3500);
-      const res = await fetch(`/api/health?t=${Date.now()}`, {
+      const res = await fetch(`${getHealthUrl()}?t=${Date.now()}`, {
         method: 'GET',
         cache: 'no-store',
         signal: controller.signal,

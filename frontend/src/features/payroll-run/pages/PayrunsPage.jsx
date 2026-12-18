@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSelector } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Plus,
   ChevronLeft,
@@ -20,6 +20,9 @@ import {
   CheckSquare,
   Square,
   Trash2,
+  Eye,
+  Calculator,
+  Search,
 } from 'lucide-react';
 import { api } from '../../../lib/api.js';
 import Skeleton from '../../../components/ui/Skeleton.jsx';
@@ -31,6 +34,26 @@ function formatINR(amount) {
   if (amount === undefined || amount === null || isNaN(amount)) return '₹0';
   const val = Number(amount);
   return `₹${val.toLocaleString('en-IN')}`;
+}
+
+function formatDateDisplay(val) {
+  if (!val) return '—';
+  const d = new Date(val);
+  if (isNaN(d.getTime())) return String(val).slice(0, 10);
+  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function formatDateTimeDisplay(val) {
+  if (!val) return '—';
+  const d = new Date(val);
+  if (isNaN(d.getTime())) return '—';
+  return d.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 function formatLakhs(amount) {
@@ -46,16 +69,30 @@ function formatLakhs(amount) {
 export default function PayrunsPage() {
   const toast = useToast();
   const authUser = useSelector((s) => s.auth.user);
-  const canManagePayrun = authUser?.role === 'ADMIN' || authUser?.role === 'HR_PAYROLL_MANAGER';
+  const canManagePayrun = ['SYSTEM_ADMIN', 'ORG_ADMIN', 'ADMIN', 'HR_PAYROLL_MANAGER', 'HR_MANAGER'].includes(authUser?.role);
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [payruns, setPayruns] = useState([]);
-  const [selectedPayrunId, setSelectedPayrunId] = useState(null);
+  const [selectedPayrunId, setSelectedPayrunId] = useState(() => searchParams.get('batch') || null);
   const [selectedPayrun, setSelectedPayrun] = useState(null);
   const [payslips, setPayslips] = useState([]);
+  const [payslipSearch, setPayslipSearch] = useState('');
+  const [calcModalSlip, setCalcModalSlip] = useState(null);
+  const [calcModalLoading, setCalcModalLoading] = useState(false);
+  const [downloadingSlipId, setDownloadingSlipId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+
+  const openPayrunDetail = (id) => {
+    setSelectedPayrunId(id);
+    if (id) {
+      setSearchParams({ batch: id });
+    } else {
+      setSearchParams({});
+    }
+  };
 
   // Delete modal state
   const [deleteTargetPayrun, setDeleteTargetPayrun] = useState(null);
@@ -100,13 +137,13 @@ export default function PayrunsPage() {
     fetchPayruns();
   }, [fetchPayruns]);
 
-  // Load structures & employees for wizard
+  // Load structures & strictly ACTIVE employees for wizard
   useEffect(() => {
     async function loadWizardPrerequisites() {
       try {
         const [structRes, empRes] = await Promise.all([
           api.get('/salary-structures').catch(() => null),
-          api.get('/employees').catch(() => null),
+          api.get('/employees', { params: { status: 'ACTIVE', limit: 100 } }).catch(() => null),
         ]);
 
         if (structRes?.data?.data) {
@@ -121,11 +158,13 @@ export default function PayrunsPage() {
         }
 
         if (empRes?.data?.data) {
-          const empList = Array.isArray(empRes.data.data)
+          const rawList = Array.isArray(empRes.data.data)
             ? empRes.data.data
             : empRes.data.data.items || [];
-          setAvailableEmployees(empList);
-          setSelectedEmployeeIds(empList.map((e) => e.id));
+          // Strictly keep only ACTIVE employees — never show inactive / suspended / on-leave / terminated staff
+          const activeList = rawList.filter((e) => String(e.status || '').toUpperCase() === 'ACTIVE');
+          setAvailableEmployees(activeList);
+          setSelectedEmployeeIds(activeList.map((e) => e.id));
         }
       } catch (e) {
         console.warn('Prerequisites load error:', e);
@@ -136,6 +175,57 @@ export default function PayrunsPage() {
       loadWizardPrerequisites();
     }
   }, [isModalOpen]);
+
+  const [eligibilityLoading, setEligibilityLoading] = useState(false);
+  const handleContinueToEmployees = async () => {
+    if (!formData.name || !formData.structure_id || !formData.period_start || !formData.period_end) {
+      setModalError('Please fill out all required fields.');
+      return;
+    }
+    if (formData.period_end < formData.period_start) {
+      setModalError('Period end date must be on or after the period start date.');
+      return;
+    }
+    setModalError('');
+    setEligibilityLoading(true);
+    try {
+      const res = await api.get('/payruns/eligibility-checks', {
+        params: {
+          structure_id: formData.structure_id,
+          period_start: formData.period_start,
+          period_end: formData.period_end,
+        },
+      });
+      const eligList = Array.isArray(res?.data?.data) ? res.data.data : [];
+      if (eligList.length > 0) {
+        const activeNormalized = eligList
+          .filter((item) => !item.status || String(item.status).toUpperCase() === 'ACTIVE')
+          .map((item) => ({
+            id: item.employee_id,
+            employee_code: item.employee_code,
+            first_name: item.employee_name,
+            last_name: '',
+            department: item.department ? { name: item.department } : null,
+            designation: item.designation || null,
+            wage: item.wage,
+            contract_ref: item.contract_ref,
+            has_active_contract: item.has_active_contract,
+            structure_match: item.structure_match,
+            eligible: item.eligible,
+            status: 'ACTIVE',
+          }));
+        setAvailableEmployees(activeNormalized);
+        setSelectedEmployeeIds(
+          activeNormalized.filter((e) => e.eligible !== false).map((e) => e.id)
+        );
+      }
+    } catch {
+      // Fallback already populated availableEmployees with status === 'ACTIVE'
+    } finally {
+      setEligibilityLoading(false);
+      setWizardStep(2);
+    }
+  };
 
   // Fetch detailed payrun & payslips when selectedPayrunId changes
   const loadDetail = useCallback(async (id) => {
@@ -227,10 +317,10 @@ export default function PayrunsPage() {
     setIsDeleting(true);
     try {
       const res = await api.delete(`/payruns/${deleteTargetPayrun.id}`);
-      if (res.data?.success) {
+        if (res.data?.success) {
         toast.success(`Payrun "${deleteTargetPayrun.name}" deleted successfully!`);
         if (selectedPayrunId === deleteTargetPayrun.id) {
-          setSelectedPayrunId(null);
+          openPayrunDetail(null);
           setSelectedPayrun(null);
         }
         setDeleteTargetPayrun(null);
@@ -300,7 +390,7 @@ export default function PayrunsPage() {
         toast.success('Payrun batch created successfully!');
         setIsModalOpen(false);
         await fetchPayruns();
-        setSelectedPayrunId(res.data.data.id);
+        openPayrunDetail(res.data.data.id);
       }
     } catch (err) {
       setModalError(
@@ -337,23 +427,89 @@ export default function PayrunsPage() {
     }
   };
 
+  // Open quick calculation modal for any payslip inside the batch
+  const handleOpenCalcModal = async (row) => {
+    setCalcModalSlip(row);
+    setCalcModalLoading(true);
+    try {
+      const res = await api.get(`/payslips/${row.id}`);
+      if (res?.data?.data) {
+        setCalcModalSlip(res.data.data);
+      }
+    } catch {
+      // Keep summary row fallback
+    } finally {
+      setCalcModalLoading(false);
+    }
+  };
+
+  // Export batch payslip summary to CSV
+  const handleExportBatchCsv = () => {
+    if (!selectedPayrun || payslips.length === 0) {
+      toast.error('No payslips to export.');
+      return;
+    }
+    const headers = ['Employee Code', 'Employee Name', 'Department', 'Contract', 'Worked Days', 'Basic', 'Overtime Pay', 'Gross', 'Deductions', 'Net Salary', 'Status'];
+    const rows = payslips.map((r) => [
+      r.employee_code || '',
+      r.employee_name || '',
+      r.department || '',
+      r.contract_ref || '',
+      r.worked_days ?? 0,
+      r.breakdown?.basic_salary ?? 0,
+      r.breakdown?.overtime_earnings ?? 0,
+      r.gross ?? r.gross_salary ?? 0,
+      r.deductions ?? r.total_deductions ?? 0,
+      r.net ?? r.net_salary ?? 0,
+      r.status || selectedPayrun.status,
+    ]);
+    const csv = [headers, ...rows]
+      .map((row) => row.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${(selectedPayrun.name || 'payrun').replace(/[^a-z0-9_-]+/gi, '_')}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
+  };
+
   // Download / View Payslip PDF
-  const handleDownloadPdf = async (payslipId, empCode) => {
+  const handleDownloadPdf = async (payslipId, empCode, periodStart) => {
+    setDownloadingSlipId(payslipId);
     try {
       const tokenRes = await api.get(`/payslips/${payslipId}/pdf`, { responseType: 'blob' });
       const blob = new Blob([tokenRes.data], { type: 'application/pdf' });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `payslip-${empCode || payslipId}.pdf`);
+      const periodTag = periodStart ? `-${String(periodStart).slice(0, 10)}` : '';
+      link.setAttribute('download', `payslip-${empCode || payslipId}${periodTag}.pdf`);
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
     } catch (err) {
-      toast.error('Failed to download payslip PDF');
+      toast.error(err.response?.data?.error?.message || 'Failed to download payslip PDF');
+    } finally {
+      setDownloadingSlipId(null);
     }
   };
+
+  const filteredPayslips = useMemo(() => {
+    const q = payslipSearch.trim().toLowerCase();
+    if (!q) return payslips;
+    return payslips.filter((r) => {
+      const name = String(r.employee_name || '').toLowerCase();
+      const code = String(r.employee_code || '').toLowerCase();
+      const dept = String(r.department || '').toLowerCase();
+      const ref = String(r.contract_ref || '').toLowerCase();
+      return name.includes(q) || code.includes(q) || dept.includes(q) || ref.includes(q);
+    });
+  }, [payslips, payslipSearch]);
 
   // ==========================================
   // VIEW: DETAIL
@@ -372,14 +528,14 @@ export default function PayrunsPage() {
     if (!selectedPayrun) {
       return (
         <div className="payruns-page">
-          <button className="pr-back-btn" onClick={() => setSelectedPayrunId(null)}>
+          <button className="pr-back-btn" onClick={() => openPayrunDetail(null)}>
             <ChevronLeft size={16} />
             <span>All Payruns</span>
           </button>
           <EmptyState
             title="Payrun Not Found"
             description="The selected payrun could not be loaded."
-            action={{ label: 'Back to Payruns', onClick: () => setSelectedPayrunId(null) }}
+            action={{ label: 'Back to Payruns', onClick: () => openPayrunDetail(null) }}
           />
         </div>
       );
@@ -387,18 +543,24 @@ export default function PayrunsPage() {
 
     const payslipCount = selectedPayrun.payslips_count ?? payslips.length;
     const grossTotalFormatted = formatINR(selectedPayrun.total_gross);
+    const deductionsTotalFormatted = formatINR(selectedPayrun.total_deductions);
     const netTotalFormatted = formatINR(selectedPayrun.total_net);
+    const totalOvertimeEarnings = payslips.reduce(
+      (sum, r) => sum + Number(r.breakdown?.overtime_earnings || 0),
+      0
+    );
     const warnings = selectedPayrun.warnings || [];
     const warningsCount = warnings.length;
     const status = selectedPayrun.status || 'DRAFT';
 
     const structName = selectedPayrun.structure?.name || 'Standard Salary Structure';
-    const periodDisplay = `${selectedPayrun.period_start} — ${selectedPayrun.period_end}`;
+    const structRules = selectedPayrun.structure?.rules || [];
+    const periodDisplay = `${formatDateDisplay(selectedPayrun.period_start)} — ${formatDateDisplay(selectedPayrun.period_end)}`;
 
     return (
       <div className="payruns-page">
         {/* Back Link */}
-        <button className="pr-back-btn" onClick={() => setSelectedPayrunId(null)}>
+        <button className="pr-back-btn" onClick={() => openPayrunDetail(null)}>
           <ChevronLeft size={16} />
           <span>All Payruns</span>
         </button>
@@ -590,8 +752,8 @@ export default function PayrunsPage() {
           </div>
         )}
 
-        {/* 4 Summary Stats Cards */}
-        <div className="pr-summary-grid">
+        {/* Summary Stats Cards */}
+        <div className="pr-summary-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))' }}>
           <div className="pr-summary-grid__card">
             <span className="pr-summary-grid__card-label">PAYSLIPS</span>
             <span className="pr-summary-grid__card-value">{payslipCount}</span>
@@ -600,6 +762,20 @@ export default function PayrunsPage() {
           <div className="pr-summary-grid__card">
             <span className="pr-summary-grid__card-label">GROSS TOTAL</span>
             <span className="pr-summary-grid__card-value">{grossTotalFormatted}</span>
+          </div>
+
+          <div className="pr-summary-grid__card">
+            <span className="pr-summary-grid__card-label">TOTAL DEDUCTIONS</span>
+            <span className="pr-summary-grid__card-value" style={{ color: '#dc2626' }}>
+              -{deductionsTotalFormatted}
+            </span>
+          </div>
+
+          <div className="pr-summary-grid__card">
+            <span className="pr-summary-grid__card-label">OVERTIME PAY</span>
+            <span className="pr-summary-grid__card-value" style={{ color: totalOvertimeEarnings > 0 ? '#2563eb' : '#64748b' }}>
+              {formatINR(totalOvertimeEarnings)}
+            </span>
           </div>
 
           <div className="pr-summary-grid__card">
@@ -620,23 +796,134 @@ export default function PayrunsPage() {
           </div>
         </div>
 
-        {/* Payslips Table */}
-        <div className="pr-table-card">
-          <div style={{ padding: '1rem 1.25rem', borderBottom: '1px solid #f1f5f9', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 600, color: '#0f172a' }}>
-              Included Employee Payslips ({payslips.length})
-            </h3>
+        {/* Calculation Rules & Batch Audit Bar */}
+        <div
+          style={{
+            background: '#ffffff',
+            border: '1px solid #e2e8f0',
+            borderRadius: '14px',
+            padding: '1rem 1.25rem',
+            marginBottom: '1.25rem',
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '0.85rem',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', minWidth: '260px', flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.84rem', fontWeight: 700, color: '#0f172a' }}>
+              <Calculator size={15} color="#2563eb" />
+              <span>How This Payrun Was Calculated — {structName}</span>
+            </div>
+            <div style={{ fontSize: '0.78rem', color: '#475569', display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' }}>
+              {structRules.length > 0 ? (
+                structRules.map((r, i) => (
+                  <React.Fragment key={r.id || r.code}>
+                    {i > 0 && <span style={{ color: '#94a3b8' }}>→</span>}
+                    <span
+                      style={{
+                        background: '#f8fafc',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: '6px',
+                        padding: '0.15rem 0.45rem',
+                        fontWeight: 600,
+                        color: '#334155',
+                      }}
+                      title={
+                        r.computation_type === 'PERCENTAGE'
+                          ? `${r.percentage}% of ${r.base_code || 'base'}`
+                          : r.computation_type === 'FIXED'
+                          ? `Fixed ₹${r.fixed_amount}`
+                          : r.formula || 'Formula'
+                      }
+                    >
+                      {r.code}
+                    </span>
+                  </React.Fragment>
+                ))
+              ) : (
+                <span>Contract Monthly Wage + Attendance Days + Overtime Pay (Org Settings) − Leave &amp; Tax Deductions</span>
+              )}
+            </div>
           </div>
 
-          {payslips.length === 0 ? (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'center', fontSize: '0.76rem', color: '#64748b' }}>
+            {selectedPayrun.computed_at && (
+              <span><strong>Computed:</strong> {formatDateTimeDisplay(selectedPayrun.computed_at)}</span>
+            )}
+            {selectedPayrun.validated_at && (
+              <span><strong>Validated:</strong> {formatDateTimeDisplay(selectedPayrun.validated_at)}</span>
+            )}
+            {selectedPayrun.paid_at && (
+              <span><strong>Paid:</strong> {formatDateTimeDisplay(selectedPayrun.paid_at)}</span>
+            )}
+            {payslips.length > 0 && (
+              <button
+                type="button"
+                onClick={handleExportBatchCsv}
+                style={{
+                  background: '#f8fafc',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '8px',
+                  padding: '0.4rem 0.75rem',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  color: '#0f172a',
+                }}
+              >
+                <Download size={13} />
+                <span>Export CSV</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Payslips Table */}
+        <div className="pr-table-card">
+          <div style={{ padding: '1rem 1.25rem', borderBottom: '1px solid #f1f5f9', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 600, color: '#0f172a' }}>
+                Included Employee Payslips ({filteredPayslips.length}{payslipSearch ? ` of ${payslips.length}` : ''})
+              </h3>
+              <span style={{ fontSize: '0.76rem', color: '#64748b' }}>
+                Click any employee row or &ldquo;View Calc&rdquo; to inspect exact salary formulas, attendance inputs &amp; download payslip.
+              </span>
+            </div>
+
+            {payslips.length > 0 && (
+              <div style={{ position: 'relative', minWidth: '230px' }}>
+                <Search size={14} color="#94a3b8" style={{ position: 'absolute', left: '0.65rem', top: '50%', transform: 'translateY(-50%)' }} />
+                <input
+                  type="text"
+                  value={payslipSearch}
+                  onChange={(e) => setPayslipSearch(e.target.value)}
+                  placeholder="Filter employee, dept or contract..."
+                  style={{
+                    width: '100%',
+                    padding: '0.45rem 0.75rem 0.45rem 2rem',
+                    borderRadius: '8px',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '0.82rem',
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
+          {filteredPayslips.length === 0 ? (
             <div style={{ padding: '3rem 1rem' }}>
               <EmptyState
                 icon={FileText}
                 title={status === 'DRAFT' ? 'Payslips Not Computed Yet' : 'No Payslips Found'}
                 description={
                   status === 'DRAFT'
-                    ? 'Click the "Compute Payslips" button above to evaluate contracts, time-off, and salary rules.'
-                    : 'No payslip records were generated for this payrun batch.'
+                    ? 'Click the "Compute Payslips" button above to evaluate active contracts, attendance, overtime, and salary rules.'
+                    : 'No payslip records matched this filter.'
                 }
               />
             </div>
@@ -648,15 +935,17 @@ export default function PayrunsPage() {
                     <th>Employee</th>
                     <th>Contract</th>
                     <th>Worked Days</th>
+                    <th>Basic + Allow.</th>
+                    <th>Overtime</th>
                     <th>Gross</th>
                     <th>Deductions</th>
                     <th>Net</th>
                     <th>Status</th>
-                    <th style={{ textAlign: 'right' }}>PDF</th>
+                    <th style={{ textAlign: 'right' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {payslips.map((row) => {
+                  {filteredPayslips.map((row) => {
                     const empName =
                       row.employee_name ||
                       (row.employee
@@ -676,6 +965,12 @@ export default function PayrunsPage() {
                       row.contract?.contractRef ||
                       '—';
                     const worked = `${row.worked_days ?? 0} days`;
+                    const basicAndAllow =
+                      Number(row.breakdown?.basic_salary || 0) +
+                      Number(row.breakdown?.hra || 0) +
+                      Number(row.breakdown?.allowances || 0) +
+                      Number(row.breakdown?.bonus_earnings || 0);
+                    const otAmt = Number(row.breakdown?.overtime_earnings || 0);
                     const gross = formatINR(row.gross ?? row.gross_salary ?? 0);
                     const ded = formatINR(row.deductions ?? row.total_deductions ?? 0);
                     const net = formatINR(row.net ?? row.net_salary ?? 0);
@@ -685,16 +980,20 @@ export default function PayrunsPage() {
                       <tr
                         key={row.id}
                         style={{ cursor: 'pointer' }}
-                        onClick={() => navigate(`/payruns/${row.id}`)}
+                        onClick={() => navigate(`/payruns/${row.id}`, { state: { payrunId: selectedPayrunId } })}
                       >
                         <td className="pr-cell--emp">
                           <div style={{ fontWeight: 600, color: '#0f172a' }}>{empName}</div>
-                          {empCode && (
-                            <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{empCode}</div>
-                          )}
+                          <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
+                            {[empCode, row.department].filter(Boolean).join(' · ')}
+                          </div>
                         </td>
                         <td className="pr-cell--contract">{contractRef}</td>
                         <td className="pr-cell--days">{worked}</td>
+                        <td>{formatINR(basicAndAllow)}</td>
+                        <td style={{ color: otAmt > 0 ? '#2563eb' : '#94a3b8', fontWeight: otAmt > 0 ? 600 : 400 }}>
+                          {otAmt > 0 ? formatINR(otAmt) : '—'}
+                        </td>
                         <td className="pr-cell--gross">{gross}</td>
                         <td className="pr-cell--deductions" style={{ color: '#dc2626' }}>
                           -{ded}
@@ -710,29 +1009,57 @@ export default function PayrunsPage() {
                           </span>
                         </td>
                         <td style={{ textAlign: 'right' }}>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDownloadPdf(row.id, empCode);
-                            }}
-                            title="Download PDF Payslip"
-                            style={{
-                              background: '#f8fafc',
-                              border: '1px solid #e2e8f0',
-                              borderRadius: '6px',
-                              padding: '0.4rem 0.6rem',
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '0.3rem',
-                              color: '#334155',
-                              fontSize: '0.75rem',
-                              fontWeight: 600
-                            }}
-                          >
-                            <Download size={13} />
-                            <span>PDF</span>
-                          </button>
+                          <div style={{ display: 'inline-flex', gap: '0.4rem', alignItems: 'center' }}>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenCalcModal(row);
+                              }}
+                              title="Inspect salary calculation breakdown"
+                              style={{
+                                background: '#eff6ff',
+                                border: '1px solid #bfdbfe',
+                                borderRadius: '6px',
+                                padding: '0.38rem 0.58rem',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.3rem',
+                                color: '#1d4ed8',
+                                fontSize: '0.74rem',
+                                fontWeight: 600,
+                              }}
+                            >
+                              <Eye size={13} />
+                              <span>Calc</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDownloadPdf(row.id, empCode, row.period_start);
+                              }}
+                              disabled={downloadingSlipId === row.id}
+                              title="Download PDF Payslip"
+                              style={{
+                                background: '#f8fafc',
+                                border: '1px solid #e2e8f0',
+                                borderRadius: '6px',
+                                padding: '0.38rem 0.58rem',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.3rem',
+                                color: '#334155',
+                                fontSize: '0.74rem',
+                                fontWeight: 600,
+                              }}
+                            >
+                              <Download size={13} />
+                              <span>{downloadingSlipId === row.id ? '...' : 'PDF'}</span>
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -742,6 +1069,153 @@ export default function PayrunsPage() {
             </div>
           )}
         </div>
+
+        {/* Inline Payslip Calculation Breakdown Modal */}
+        {calcModalSlip && (
+          <div className="pr-modal-backdrop" onClick={() => setCalcModalSlip(null)}>
+            <div className="pr-modal" style={{ maxWidth: '760px' }} onClick={(e) => e.stopPropagation()}>
+              <div className="pr-modal__header">
+                <div>
+                  <h2 className="pr-modal__header-title">
+                    {calcModalSlip.employee_name} ({calcModalSlip.employee_code})
+                  </h2>
+                  <p className="pr-modal__header-subtitle">
+                    {calcModalSlip.department || 'General'} · {calcModalSlip.designation || 'Staff'} · Period:{' '}
+                    {formatDateDisplay(calcModalSlip.period_start)} → {formatDateDisplay(calcModalSlip.period_end)}
+                  </p>
+                </div>
+                <button className="pr-modal__header-close" onClick={() => setCalcModalSlip(null)} aria-label="Close modal">
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="pr-modal__body" style={{ display: 'grid', gap: '1rem', maxHeight: '72vh', overflowY: 'auto' }}>
+                {calcModalLoading ? (
+                  <Skeleton height="180px" />
+                ) : (
+                  <>
+                    {/* Calculation Inputs Strip */}
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
+                        gap: '0.65rem',
+                        background: '#f8fafc',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: '10px',
+                        padding: '0.8rem',
+                        fontSize: '0.8rem',
+                      }}
+                    >
+                      <div>
+                        <div style={{ color: '#64748b', fontSize: '0.72rem' }}>Contract Monthly Wage</div>
+                        <strong>
+                          {calcModalSlip.calculation_inputs?.contract_wage != null
+                            ? formatINR(calcModalSlip.calculation_inputs.contract_wage)
+                            : '—'}
+                        </strong>
+                      </div>
+                      <div>
+                        <div style={{ color: '#64748b', fontSize: '0.72rem' }}>Present / Period Days</div>
+                        <strong>
+                          {calcModalSlip.present_days ?? calcModalSlip.worked_days ?? 0} / {calcModalSlip.working_days ?? 30} days
+                        </strong>
+                      </div>
+                      <div>
+                        <div style={{ color: '#64748b', fontSize: '0.72rem' }}>Worked / OT Hours</div>
+                        <strong>
+                          {calcModalSlip.calculation_inputs?.worked_hours ?? 0}h /{' '}
+                          <span style={{ color: '#2563eb' }}>+{calcModalSlip.calculation_inputs?.overtime_hours ?? 0}h OT</span>
+                        </strong>
+                      </div>
+                      <div>
+                        <div style={{ color: '#64748b', fontSize: '0.72rem' }}>Approved Leave Days</div>
+                        <strong>{calcModalSlip.leave_days ?? 0} days</strong>
+                      </div>
+                    </div>
+
+                    {/* Rule-by-rule Execution Table */}
+                    <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '10px' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.83rem' }}>
+                        <thead>
+                          <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left', color: '#475569' }}>
+                            <th style={{ padding: '0.6rem 0.75rem' }}>Rule / Component</th>
+                            <th style={{ padding: '0.6rem 0.75rem' }}>Category</th>
+                            <th style={{ padding: '0.6rem 0.75rem' }}>How Calculated</th>
+                            <th style={{ padding: '0.6rem 0.75rem', textAlign: 'right' }}>Amount</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(calcModalSlip.lines || [])
+                            .filter((l) => l.category !== 'GROSS' && l.category !== 'NET')
+                            .map((line) => {
+                              const isDed = line.category === 'DEDUCTION' || line.category === 'EMPLOYER_CONTRIB';
+                              return (
+                                <tr key={`${line.code}-${line.sequence}`} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                                  <td style={{ padding: '0.55rem 0.75rem' }}>
+                                    <div style={{ fontWeight: 600, color: '#0f172a' }}>{line.name}</div>
+                                    <div style={{ fontSize: '0.72rem', color: '#64748b', fontFamily: 'monospace' }}>{line.code}</div>
+                                  </td>
+                                  <td style={{ padding: '0.55rem 0.75rem', fontSize: '0.75rem', color: '#475569' }}>{line.category}</td>
+                                  <td style={{ padding: '0.55rem 0.75rem', fontSize: '0.78rem', color: '#334155' }}>
+                                    {line.calculation_explanation || line.formula || line.computation_type}
+                                  </td>
+                                  <td
+                                    style={{
+                                      padding: '0.55rem 0.75rem',
+                                      textAlign: 'right',
+                                      fontWeight: 600,
+                                      color: isDed ? '#dc2626' : '#0f172a',
+                                    }}
+                                  >
+                                    {isDed ? `-${formatINR(Math.abs(line.amount))}` : formatINR(line.amount)}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Totals Strip */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.75rem' }}>
+                      <div style={{ background: '#f8fafc', padding: '0.75rem', borderRadius: '8px', textAlign: 'center' }}>
+                        <div style={{ fontSize: '0.72rem', color: '#64748b' }}>GROSS EARNINGS</div>
+                        <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0f172a' }}>{formatINR(calcModalSlip.gross)}</div>
+                      </div>
+                      <div style={{ background: '#fef2f2', padding: '0.75rem', borderRadius: '8px', textAlign: 'center' }}>
+                        <div style={{ fontSize: '0.72rem', color: '#b91c1c' }}>DEDUCTIONS</div>
+                        <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#dc2626' }}>-{formatINR(calcModalSlip.deductions)}</div>
+                      </div>
+                      <div style={{ background: '#ecfdf5', padding: '0.75rem', borderRadius: '8px', textAlign: 'center', border: '1px solid #a7f3d0' }}>
+                        <div style={{ fontSize: '0.72rem', color: '#047857' }}>NET TAKE-HOME</div>
+                        <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#059669' }}>{formatINR(calcModalSlip.net)}</div>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="pr-modal__footer">
+                <button
+                  type="button"
+                  className="pr-modal__footer-cancel"
+                  onClick={() => navigate(`/payruns/${calcModalSlip.id}`, { state: { payrunId: selectedPayrunId } })}
+                >
+                  Open Full Printable View
+                </button>
+                <button
+                  type="button"
+                  className="pr-modal__footer-save"
+                  onClick={() => handleDownloadPdf(calcModalSlip.id, calcModalSlip.employee_code, calcModalSlip.period_start)}
+                  disabled={downloadingSlipId === calcModalSlip.id}
+                >
+                  {downloadingSlipId === calcModalSlip.id ? 'Generating PDF...' : 'Download PDF Payslip'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -801,14 +1275,14 @@ export default function PayrunsPage() {
           {payruns.map((payrun) => {
             const netStr = formatLakhs(payrun.total_net);
             const pCount = payrun.payslips_count ?? 0;
-            const warnings = payrun.warnings ? payrun.warnings.length : 0;
+            const warnings = payrun.warnings_count ?? (payrun.warnings ? payrun.warnings.length : 0);
             const status = payrun.status || 'DRAFT';
 
             return (
               <div
                 key={payrun.id}
                 className="pr-card"
-                onClick={() => setSelectedPayrunId(payrun.id)}
+                onClick={() => openPayrunDetail(payrun.id)}
               >
                 {/* Top Row: Icon + Title + Status */}
                 <div className="pr-card__top">
@@ -819,7 +1293,7 @@ export default function PayrunsPage() {
                     <div className="pr-card__title-wrap">
                       <h3 className="pr-card__title">{payrun.name}</h3>
                       <p className="pr-card__type">
-                        {payrun.structure?.name || 'Standard Salary Structure'}
+                        {payrun.structure?.name || 'Standard Salary Structure'} · {formatDateDisplay(payrun.period_start)} – {formatDateDisplay(payrun.period_end)}
                       </p>
                     </div>
                   </div>
@@ -1035,6 +1509,26 @@ export default function PayrunsPage() {
                                   <div>
                                     <span className="pr-modal__emp-item-name">{name}</span>
                                     <span className="pr-modal__emp-item-code">({code})</span>
+                                    {emp.department?.name && (
+                                      <span style={{ fontSize: '0.72rem', color: '#64748b', marginLeft: '6px' }}>
+                                        · {emp.department.name}
+                                      </span>
+                                    )}
+                                    {emp.has_active_contract === false && (
+                                      <span
+                                        style={{
+                                          marginLeft: '8px',
+                                          fontSize: '0.68rem',
+                                          fontWeight: 600,
+                                          background: '#fef3c7',
+                                          color: '#92400e',
+                                          padding: '0.1rem 0.4rem',
+                                          borderRadius: '999px',
+                                        }}
+                                      >
+                                        No Active Contract
+                                      </span>
+                                    )}
                                   </div>
                                 </div>
                                 {wage && (
@@ -1064,16 +1558,10 @@ export default function PayrunsPage() {
                     <button
                       type="button"
                       className="pr-modal__footer-save"
-                      onClick={() => {
-                        if (!formData.name || !formData.period_start || !formData.period_end) {
-                          setModalError('Please fill out all required fields.');
-                          return;
-                        }
-                        setModalError('');
-                        setWizardStep(2);
-                      }}
+                      onClick={handleContinueToEmployees}
+                      disabled={eligibilityLoading}
                     >
-                      Continue to Employees →
+                      {eligibilityLoading ? 'Checking Active Staff...' : 'Continue to Employees →'}
                     </button>
                   </>
                 ) : (

@@ -9,9 +9,9 @@ function startOfMonthUtc(d) {
 
 export async function getHrmsOverview(filters = {}, user = {}) {
   const isSuperAdmin = user.role === 'SYSTEM_ADMIN' || user.role === 'ADMIN';
-  const orgId = isSuperAdmin && filters.organization_id
-    ? filters.organization_id
-    : await resolveDefaultOrgId(user.organization_id || filters.organization_id);
+  const orgId = isSuperAdmin
+    ? (filters.organization_id || (await resolveDefaultOrgId(user.organization_id)))
+    : await resolveDefaultOrgId(user.organization_id);
 
   const hrmsSettings = await getOrgHrmsSettings(orgId);
   const today = getBusinessAttendanceDate(new Date());

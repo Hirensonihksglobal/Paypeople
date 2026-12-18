@@ -146,7 +146,7 @@ export async function assignReviews(orgId, data, user) {
   const template = await prisma.performanceTemplate.findUnique({
     where: { id: data.template_id },
   });
-  if (!template) {
+  if (!template || (template.organizationId && template.organizationId !== resolvedOrg)) {
     throw new AppError(404, 'NOT_FOUND', 'Performance review template not found');
   }
 
@@ -167,9 +167,9 @@ export async function assignReviews(orgId, data, user) {
     throw new AppError(400, 'VALIDATION_ERROR', 'No target employees selected for review assignment');
   }
 
-  // Manager scoping: MANAGER can only assign to direct reports
+  // Manager scoping: MANAGER can only assign to direct reports; all employees must belong to resolvedOrg
   const employees = await prisma.employee.findMany({
-    where: { id: { in: targetEmployeeIds } },
+    where: { id: { in: targetEmployeeIds }, organizationId: resolvedOrg },
     select: { id: true, managerId: true, firstName: true, lastName: true },
   });
 
@@ -302,10 +302,10 @@ export async function submitSelfReview(assignmentId, data, user) {
     where: { id: assignmentId },
     include: { responses: true },
   });
-  if (!assignment) {
+  if (!assignment || (user.organization_id && user.role !== 'SYSTEM_ADMIN' && assignment.organizationId !== user.organization_id)) {
     throw new AppError(404, 'NOT_FOUND', 'Performance review assignment not found');
   }
-  if (assignment.employeeId !== user.employee_id && !['ADMIN', 'SYSTEM_ADMIN', 'ORG_ADMIN', 'HR_MANAGER'].includes(user.role)) {
+  if (assignment.employeeId !== user.employee_id && !['ADMIN', 'SYSTEM_ADMIN', 'ORG_OWNER', 'ORG_ADMIN', 'HR_MANAGER'].includes(user.role)) {
     throw new AppError(403, 'FORBIDDEN', 'You can only fill your own assigned performance review');
   }
   if (['FINALIZED', 'ARCHIVED'].includes(assignment.status)) {
@@ -374,7 +374,7 @@ export async function submitManagerReview(assignmentId, data, user) {
     where: { id: assignmentId },
     include: { employee: { select: { managerId: true } } },
   });
-  if (!assignment) {
+  if (!assignment || (user.organization_id && user.role !== 'SYSTEM_ADMIN' && assignment.organizationId !== user.organization_id)) {
     throw new AppError(404, 'NOT_FOUND', 'Performance review assignment not found');
   }
 

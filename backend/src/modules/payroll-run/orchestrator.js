@@ -137,6 +137,7 @@ async function aggregatePeriodInputs(tx, contract, periodStart, periodEnd, optio
 // Build one payslip row (+ nested lines) from a plan + its engine result.
 function buildPayslip(payrun, plan, result, ruleByCode) {
   return {
+    organizationId: payrun.organizationId || plan.employee.organizationId || null,
     payrunId: payrun.id,
     employeeId: plan.employee.id,
     contractId: plan.contract.id,
@@ -448,15 +449,20 @@ export async function computePayrun(payrunId, actorId) {
 }
 
 // Wizard step 2: ACTIVE employees with simple eligibility flags.
-export async function getEligibility({ structure_id: structureId, period_start: periodStart, period_end: periodEnd }) {
+export async function getEligibility({ structure_id: structureId, period_start: periodStart, period_end: periodEnd, organization_id: organizationId }) {
   if (new Date(periodEnd) < new Date(periodStart)) {
     throw new AppError(422, 'UNPROCESSABLE', 'period_end must be on or after period_start');
   }
 
   const employees = await prisma.employee.findMany({
-    where: { status: 'ACTIVE' },
+    where: {
+      status: 'ACTIVE',
+      ...(organizationId ? { organizationId } : {}),
+    },
     orderBy: { employeeCode: 'asc' },
     include: {
+      department: { select: { id: true, name: true } },
+      job: { select: { id: true, name: true } },
       contracts: {
         where: {
           status: 'ACTIVE',
@@ -473,7 +479,12 @@ export async function getEligibility({ structure_id: structureId, period_start: 
     return {
       employee_id: employee.id,
       employee_code: employee.employeeCode,
-      employee_name: `${employee.firstName} ${employee.lastName}`,
+      employee_name: `${employee.firstName} ${employee.lastName}`.trim(),
+      status: employee.status,
+      department: employee.department?.name || null,
+      designation: employee.job?.name || null,
+      wage: contract?.wage != null ? Number(contract.wage) : null,
+      contract_ref: contract?.reference || null,
       has_active_contract: Boolean(contract),
       structure_match: contract ? contract.structureId === structureId : false,
       eligible: Boolean(contract),

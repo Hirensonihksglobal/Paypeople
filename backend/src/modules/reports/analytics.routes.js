@@ -14,7 +14,7 @@ import {
 } from './analytics.schema.js';
 import * as controller from './analytics.controller.js';
 
-const REPORT_ROLES = ['HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ADMIN', 'EMPLOYEE'];
+const REPORT_ROLES = ['HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ACCOUNTANT', 'ORG_OWNER', 'ORG_ADMIN', 'SYSTEM_ADMIN', 'ADMIN', 'EMPLOYEE'];
 
 const router = Router();
 

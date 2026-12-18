@@ -1,9 +1,11 @@
 import * as schedulesService from './schedules.service.js';
+import { resolveTenantId } from '../../shared/tenant.js';
 
 export async function listSchedules(req, res, next) {
   try {
+    const organization_id = resolveTenantId(req);
     const { search, page, limit } = req.query;
-    const result = await schedulesService.listSchedules({ search, page, limit });
+    const result = await schedulesService.listSchedules({ search, page, limit, organization_id });
     return res.status(200).json({
       success: true,
       data: result.items,
@@ -16,7 +18,8 @@ export async function listSchedules(req, res, next) {
 
 export async function getSchedule(req, res, next) {
   try {
-    const schedule = await schedulesService.getScheduleById(req.params.id);
+    const organization_id = resolveTenantId(req);
+    const schedule = await schedulesService.getScheduleById(req.params.id, organization_id);
     return res.status(200).json({
       success: true,
       data: schedule,
@@ -28,7 +31,8 @@ export async function getSchedule(req, res, next) {
 
 export async function createSchedule(req, res, next) {
   try {
-    const schedule = await schedulesService.createSchedule(req.body);
+    const organization_id = resolveTenantId(req);
+    const schedule = await schedulesService.createSchedule({ ...req.body, organization_id });
     return res.status(201).json({
       success: true,
       data: schedule,
@@ -40,7 +44,8 @@ export async function createSchedule(req, res, next) {
 
 export async function updateSchedule(req, res, next) {
   try {
-    const schedule = await schedulesService.updateSchedule(req.params.id, req.body);
+    const organization_id = resolveTenantId(req);
+    const schedule = await schedulesService.updateSchedule(req.params.id, req.body, organization_id);
     return res.status(200).json({
       success: true,
       data: schedule,
@@ -52,8 +57,9 @@ export async function updateSchedule(req, res, next) {
 
 export async function assignEmployees(req, res, next) {
   try {
+    const organization_id = resolveTenantId(req);
     const { employee_ids } = req.body;
-    const schedule = await schedulesService.assignEmployeesToSchedule(req.params.id, employee_ids || []);
+    const schedule = await schedulesService.assignEmployeesToSchedule(req.params.id, employee_ids || [], organization_id);
     return res.status(200).json({
       success: true,
       data: schedule,
@@ -65,7 +71,8 @@ export async function assignEmployees(req, res, next) {
 
 export async function deleteSchedule(req, res, next) {
   try {
-    const result = await schedulesService.deleteSchedule(req.params.id);
+    const organization_id = resolveTenantId(req);
+    const result = await schedulesService.deleteSchedule(req.params.id, organization_id);
     return res.status(200).json({
       success: true,
       data: result,

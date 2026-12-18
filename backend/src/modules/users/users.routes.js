@@ -7,9 +7,13 @@ import * as users from './users.controller.js';
 
 const ROLE_ENUM = z.enum([
   'EMPLOYEE',
+  'MANAGER',
+  'ACCOUNTANT',
   'HR_MANAGER',
   'HR_PAYROLL_USER',
   'HR_PAYROLL_MANAGER',
+  'ORG_ADMIN',
+  'ORG_OWNER',
   'ADMIN',
 ]);
 
@@ -42,7 +46,7 @@ const resetPasswordSchema = z.object({
 
 const router = Router();
 
-router.use(requireAuth, requireRole('ADMIN'));
+router.use(requireAuth, requireRole('ADMIN', 'SYSTEM_ADMIN', 'ORG_ADMIN', 'ORG_OWNER'));
 
 router.get('/', validateQuery(listUsersQuerySchema), users.listUsers);
 router.post('/', validateBody(createUserSchema), users.createUser);

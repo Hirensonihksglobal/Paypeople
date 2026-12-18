@@ -1,5 +1,11 @@
 import * as service from './analytics.service.js';
 import { toCsv } from './csv.js';
+import { resolveTenantId } from '../../shared/tenant.js';
+
+function getAnalyticsFilters(req) {
+  const organizationId = resolveTenantId(req, { allowPlatformOverride: true });
+  return { ...(req.validatedQuery ?? req.query ?? {}), organization_id: organizationId };
+}
 
 function sendReportResponse(req, res, result, columns, reportName) {
   const format = req.validatedQuery?.format || req.query?.format || 'json';
@@ -21,7 +27,7 @@ function sendReportResponse(req, res, result, columns, reportName) {
 
 export async function summaryKpis(req, res, next) {
   try {
-    const result = await service.getSummaryKPIs(req.validatedQuery ?? req.query);
+    const result = await service.getSummaryKPIs(getAnalyticsFilters(req));
     return res.json({
       success: true,
       data: result.data,
@@ -34,7 +40,7 @@ export async function summaryKpis(req, res, next) {
 
 export async function payrollByDepartment(req, res, next) {
   try {
-    const result = await service.getPayrollByDepartment(req.validatedQuery ?? req.query);
+    const result = await service.getPayrollByDepartment(getAnalyticsFilters(req));
     const columns = [
       { key: 'department', header: 'Department' },
       { key: 'department_code', header: 'Department Code' },
@@ -52,7 +58,7 @@ export async function payrollByDepartment(req, res, next) {
 
 export async function payrollByJob(req, res, next) {
   try {
-    const result = await service.getPayrollByJob(req.validatedQuery ?? req.query);
+    const result = await service.getPayrollByJob(getAnalyticsFilters(req));
     const columns = [
       { key: 'job', header: 'Job Position' },
       { key: 'employee_count', header: 'Employee Count' },
@@ -69,7 +75,7 @@ export async function payrollByJob(req, res, next) {
 
 export async function payrollMonthlyTrend(req, res, next) {
   try {
-    const result = await service.getPayrollMonthlyTrend(req.validatedQuery ?? req.query);
+    const result = await service.getPayrollMonthlyTrend(getAnalyticsFilters(req));
     const columns = [
       { key: 'month_label', header: 'Month' },
       { key: 'payslips_count', header: 'Payslips' },
@@ -87,7 +93,7 @@ export async function payrollMonthlyTrend(req, res, next) {
 
 export async function statutoryCompliance(req, res, next) {
   try {
-    const result = await service.getStatutoryCompliance(req.validatedQuery ?? req.query);
+    const result = await service.getStatutoryCompliance(getAnalyticsFilters(req));
     const columns = [
       { key: 'code', header: 'Rule Code' },
       { key: 'name', header: 'Component Name' },
@@ -103,7 +109,7 @@ export async function statutoryCompliance(req, res, next) {
 
 export async function employeePayslipSummary(req, res, next) {
   try {
-    const result = await service.getEmployeePayslipSummary(req.validatedQuery ?? req.query);
+    const result = await service.getEmployeePayslipSummary(getAnalyticsFilters(req));
     const columns = [
       { key: 'employee_name', header: 'Employee Name' },
       { key: 'employee_code', header: 'Code' },
@@ -126,7 +132,7 @@ export async function employeePayslipSummary(req, res, next) {
 
 export async function leaveUtilization(req, res, next) {
   try {
-    const result = await service.getLeaveUtilization(req.validatedQuery ?? req.query);
+    const result = await service.getLeaveUtilization(getAnalyticsFilters(req));
     const columns = [
       { key: 'type_name', header: 'Leave Type' },
       { key: 'type_code', header: 'Type Code' },
@@ -142,7 +148,7 @@ export async function leaveUtilization(req, res, next) {
 
 export async function attendanceExceptions(req, res, next) {
   try {
-    const result = await service.getAttendanceExceptions(req.validatedQuery ?? req.query);
+    const result = await service.getAttendanceExceptions(getAnalyticsFilters(req));
     const columns = [
       { key: 'employee_name', header: 'Employee Name' },
       { key: 'employee_code', header: 'Employee Code' },

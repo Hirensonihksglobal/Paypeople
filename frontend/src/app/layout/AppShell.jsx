@@ -1,227 +1,210 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
-import { logoutSuccess } from '../../store/slices/authSlice.js';
+import {
+  LayoutDashboard,
+  UserCircle,
+  Users,
+  FileSignature,
+  CalendarClock,
+  CalendarCheck,
+  Palmtree,
+  Award,
+  PartyPopper,
+  FileSpreadsheet,
+  CreditCard,
+  SlidersHorizontal,
+  Receipt,
+  Banknote,
+  BarChart3,
+  BookOpenCheck,
+  Building2,
+  Palette,
+  ShieldCheck,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Menu,
+  X,
+  Bell,
+  ChevronDown,
+  Lock,
+  LogOut,
+  Phone,
+  Check,
+} from 'lucide-react';
+import { logoutSuccess, setCredentials } from '../../store/slices/authSlice.js';
 import { useModules } from '../../hooks/useModules.js';
 import { api } from '../../lib/api.js';
+import { queryClient } from '../../lib/query-client.js';
+import { consumeReturnPath } from '../../lib/navigation.js';
 import logo from '../../assets/paypeople-logo.png';
 import './AppShell.scss';
 
-// ─── Nav items with Role Access & Module definitions ────────────────────────
-const ALL_NAV_ITEMS = [
+// ─── Structured Sidebar Navigation Groups ─────────────────────────────────────
+const NAV_SECTIONS = [
   {
-    to: '/dashboard',
-    label: 'Dashboard',
-    moduleId: 'dashboard',
-    roles: ['EMPLOYEE', 'MANAGER', 'HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ADMIN', 'SYSTEM_ADMIN'],
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" />
-        <rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" />
-      </svg>
-    ),
+    id: 'overview',
+    title: 'Overview',
+    items: [
+      {
+        to: '/dashboard',
+        label: 'Dashboard',
+        moduleId: 'dashboard',
+        roles: ['EMPLOYEE', 'MANAGER', 'ACCOUNTANT', 'HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ORG_OWNER', 'ADMIN', 'SYSTEM_ADMIN'],
+        Icon: LayoutDashboard,
+      },
+      {
+        to: '/profile',
+        label: 'My Profile',
+        moduleId: 'employees',
+        roles: ['EMPLOYEE', 'MANAGER'],
+        Icon: UserCircle,
+      },
+    ],
   },
   {
-    to: '/profile',
-    label: 'My Profile',
-    moduleId: 'employees',
-    roles: ['EMPLOYEE', 'MANAGER'],
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />
-      </svg>
-    ),
+    id: 'workforce',
+    title: 'Workforce',
+    items: [
+      {
+        to: '/employees',
+        label: 'Employees',
+        moduleId: 'employees',
+        roles: ['MANAGER', 'HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ORG_OWNER', 'ADMIN', 'SYSTEM_ADMIN'],
+        Icon: Users,
+      },
+      {
+        to: '/contracts',
+        label: 'Contracts',
+        moduleId: 'contracts',
+        roles: ['HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ORG_OWNER', 'ADMIN', 'SYSTEM_ADMIN'],
+        Icon: FileSignature,
+      },
+      {
+        to: '/schedules',
+        label: 'Schedules',
+        moduleId: 'schedules',
+        roles: ['HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ORG_OWNER', 'ADMIN', 'SYSTEM_ADMIN'],
+        Icon: CalendarClock,
+      },
+    ],
   },
   {
-    to: '/employees',
-    label: 'Employees',
-    moduleId: 'employees',
-    roles: ['MANAGER', 'HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ADMIN', 'SYSTEM_ADMIN'],
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" />
-        <path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" />
-      </svg>
-    ),
+    id: 'time-growth',
+    title: 'Time & Growth',
+    items: [
+      {
+        to: '/attendance',
+        label: 'Attendance',
+        moduleId: 'attendance',
+        roles: ['EMPLOYEE', 'MANAGER', 'ACCOUNTANT', 'HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ORG_OWNER', 'ADMIN', 'SYSTEM_ADMIN'],
+        Icon: CalendarCheck,
+      },
+      {
+        to: '/timeoff',
+        label: 'Time Off',
+        moduleId: 'timeoff',
+        roles: ['EMPLOYEE', 'MANAGER', 'ACCOUNTANT', 'HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ORG_OWNER', 'ADMIN', 'SYSTEM_ADMIN'],
+        Icon: Palmtree,
+      },
+      {
+        to: '/performance',
+        label: 'Performance',
+        moduleId: 'performance',
+        hrmsFlag: 'performanceReviewEnabled',
+        roles: ['EMPLOYEE', 'MANAGER', 'HR_MANAGER', 'ORG_ADMIN', 'ORG_OWNER', 'ADMIN', 'SYSTEM_ADMIN'],
+        Icon: Award,
+      },
+      {
+        to: '/celebrations',
+        label: 'Celebrations',
+        moduleId: 'celebrations',
+        roles: ['EMPLOYEE', 'MANAGER', 'ACCOUNTANT', 'HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ORG_OWNER', 'ADMIN', 'SYSTEM_ADMIN'],
+        Icon: PartyPopper,
+      },
+    ],
   },
   {
-    to: '/attendance',
-    label: 'Attendance',
-    moduleId: 'attendance',
-    roles: ['EMPLOYEE', 'MANAGER', 'HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ADMIN', 'SYSTEM_ADMIN'],
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="3" y="4" width="18" height="18" rx="2" ry="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" />
-        <circle cx="12" cy="16" r="1" />
-      </svg>
-    ),
+    id: 'payroll-claims',
+    title: 'Payroll & Claims',
+    items: [
+      {
+        to: '/my-payslips',
+        label: 'My Payslips',
+        moduleId: 'payroll',
+        requiresEmployeeOrSelfRole: true,
+        roles: ['EMPLOYEE', 'MANAGER', 'ACCOUNTANT', 'HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ORG_OWNER', 'ADMIN', 'SYSTEM_ADMIN'],
+        Icon: FileSpreadsheet,
+      },
+      {
+        to: '/payruns',
+        label: 'Payruns',
+        moduleId: 'payroll',
+        roles: ['ACCOUNTANT', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ORG_OWNER', 'ADMIN', 'SYSTEM_ADMIN'],
+        Icon: CreditCard,
+      },
+      {
+        to: '/salary-config',
+        label: 'Salary Config',
+        moduleId: 'payroll',
+        roles: ['HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ORG_OWNER', 'ADMIN', 'SYSTEM_ADMIN'],
+        Icon: SlidersHorizontal,
+      },
+      {
+        to: '/reimbursements',
+        label: 'Reimbursements',
+        moduleId: 'reimbursements',
+        roles: ['EMPLOYEE', 'ACCOUNTANT', 'HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ORG_OWNER', 'ADMIN', 'SYSTEM_ADMIN'],
+        Icon: Receipt,
+      },
+      {
+        to: '/advances',
+        label: 'Advances',
+        moduleId: 'advances',
+        roles: ['EMPLOYEE', 'MANAGER', 'ACCOUNTANT', 'HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ORG_OWNER', 'ADMIN', 'SYSTEM_ADMIN'],
+        Icon: Banknote,
+      },
+      {
+        to: '/reports',
+        label: 'Reports',
+        moduleId: 'reports',
+        roles: ['ACCOUNTANT', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ORG_OWNER', 'ADMIN', 'SYSTEM_ADMIN'],
+        Icon: BarChart3,
+      },
+    ],
   },
   {
-    to: '/timeoff',
-    label: 'Time Off',
-    moduleId: 'timeoff',
-    roles: ['EMPLOYEE', 'MANAGER', 'HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ADMIN', 'SYSTEM_ADMIN'],
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12a19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 3.6 1.18h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L7.91 8.73a16 16 0 0 0 6 6l.92-.92a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" />
-      </svg>
-    ),
-  },
-  {
-    to: '/celebrations',
-    label: 'Celebrations',
-    moduleId: 'celebrations',
-    roles: ['EMPLOYEE', 'HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ADMIN', 'SYSTEM_ADMIN'],
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M20 12v10H4V12" />
-        <path d="M2 7h20v5H2z" />
-        <path d="M12 22V7" />
-        <path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z" />
-        <path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" />
-      </svg>
-    ),
-  },
-  {
-    to: '/reimbursements',
-    label: 'Reimbursements',
-    moduleId: 'reimbursements',
-    roles: ['EMPLOYEE', 'HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ADMIN', 'SYSTEM_ADMIN'],
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="2" y="4" width="20" height="16" rx="2" />
-        <line x1="2" y1="10" x2="22" y2="10" />
-        <path d="M7 15h2" /><path d="M13 15h4" />
-      </svg>
-    ),
-  },
-  {
-    to: '/advances',
-    label: 'Advances',
-    moduleId: 'advances',
-    roles: ['EMPLOYEE', 'MANAGER', 'HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ADMIN', 'SYSTEM_ADMIN'],
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="12" cy="12" r="10" />
-        <path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8" />
-        <line x1="12" y1="6" x2="12" y2="8" />
-        <line x1="12" y1="16" x2="12" y2="18" />
-      </svg>
-    ),
-  },
-  {
-    to: '/performance',
-    label: 'Performance',
-    moduleId: 'performance',
-    hrmsFlag: 'performanceReviewEnabled',
-    roles: ['EMPLOYEE', 'MANAGER', 'HR_MANAGER', 'ORG_ADMIN', 'ADMIN', 'SYSTEM_ADMIN'],
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="12" cy="8" r="7" />
-        <polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88" />
-      </svg>
-    ),
-  },
-  {
-    to: '/policies',
-    label: 'Policies',
-    moduleId: 'policies',
-    hrmsFlag: 'companyPoliciesEnabled',
-    roles: ['EMPLOYEE', 'MANAGER', 'HR_MANAGER', 'ORG_ADMIN', 'ADMIN', 'SYSTEM_ADMIN'],
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-      </svg>
-    ),
-  },
-  {
-    to: '/contracts',
-    label: 'Contracts',
-    moduleId: 'contracts',
-    roles: ['HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ADMIN', 'SYSTEM_ADMIN'],
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-        <polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /><polyline points="10 9 9 9 8 9" />
-      </svg>
-    ),
-  },
-  {
-    to: '/schedules',
-    label: 'Schedules',
-    moduleId: 'schedules',
-    roles: ['HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ADMIN', 'SYSTEM_ADMIN'],
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
-      </svg>
-    ),
-  },
-  {
-    to: '/payruns',
-    label: 'Payruns',
-    moduleId: 'payroll',
-    roles: ['HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ADMIN', 'SYSTEM_ADMIN'],
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <line x1="12" y1="1" x2="12" y2="23" /><path d="M17 5H9.5a3.5 3.5 0 1 0 0 7h5a3.5 3.5 0 1 1 0 7H6" />
-      </svg>
-    ),
-  },
-  {
-    to: '/salary-config',
-    label: 'Salary Config',
-    moduleId: 'payroll',
-    roles: ['HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ADMIN', 'SYSTEM_ADMIN'],
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="12" cy="12" r="3" />
-        <path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14" />
-      </svg>
-    ),
-  },
-  {
-    to: '/reports',
-    label: 'Reports',
-    moduleId: 'reports',
-    roles: ['HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ADMIN', 'SYSTEM_ADMIN'],
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <line x1="12" y1="20" x2="12" y2="10" /><line x1="18" y1="20" x2="18" y2="4" /><line x1="6" y1="20" x2="6" y2="16" />
-      </svg>
-    ),
-  },
-  {
-    to: '/settings/customization',
-    label: 'Customization',
-    roles: ['ORG_ADMIN', 'ADMIN', 'SYSTEM_ADMIN'],
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="12" cy="12" r="3" />
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-      </svg>
-    ),
-  },
-  {
-    to: '/organizations',
-    label: 'Organizations',
-    roles: ['ADMIN', 'SYSTEM_ADMIN'],
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" />
-      </svg>
-    ),
-  },
-  {
-    to: '/admin',
-    label: 'User Access',
-    roles: ['ADMIN', 'SYSTEM_ADMIN'],
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-      </svg>
-    ),
+    id: 'administration',
+    title: 'Governance & Admin',
+    items: [
+      {
+        to: '/policies',
+        label: 'Policies',
+        moduleId: 'policies',
+        hrmsFlag: 'companyPoliciesEnabled',
+        roles: ['EMPLOYEE', 'MANAGER', 'ACCOUNTANT', 'HR_MANAGER', 'ORG_ADMIN', 'ORG_OWNER', 'ADMIN', 'SYSTEM_ADMIN'],
+        Icon: BookOpenCheck,
+      },
+      {
+        to: '/organizations',
+        label: 'Organization',
+        sysAdminLabel: 'Organizations',
+        roles: ['ORG_OWNER', 'ORG_ADMIN', 'ADMIN', 'SYSTEM_ADMIN'],
+        Icon: Building2,
+      },
+      {
+        to: '/settings/customization',
+        label: 'Customization',
+        roles: ['ORG_OWNER', 'ORG_ADMIN', 'ADMIN', 'SYSTEM_ADMIN'],
+        Icon: Palette,
+      },
+      {
+        to: '/admin',
+        label: 'User Access',
+        roles: ['ORG_OWNER', 'ORG_ADMIN', 'ADMIN', 'SYSTEM_ADMIN'],
+        Icon: ShieldCheck,
+      },
+    ],
   },
 ];
 
@@ -239,14 +222,30 @@ function formatRole(role) {
     .join(' ');
 }
 
+const SIDEBAR_STORAGE_KEY = 'paypeople:sidebar_collapsed';
+
 // ─── AppShell ─────────────────────────────────────────────────────────────────
 export default function AppShell() {
   const user = useSelector((s) => s.auth.user);
+  const organizations = useSelector((s) => s.auth.organizations) || [];
   const dispatch = useDispatch();
   const navigate = useNavigate();
-  const [collapsed, setCollapsed] = useState(false);
+  const location = useLocation();
+
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
+
+  const [orgMenuOpen, setOrgMenuOpen] = useState(false);
+  const [switchingOrgId, setSwitchingOrgId] = useState(null);
+  const orgMenuRef = useRef(null);
 
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
@@ -255,32 +254,61 @@ export default function AppShell() {
   const { isModuleEnabled, isHrmsEnabled, organization } = useModules();
   const isNotificationsEnabled = isModuleEnabled('notifications');
 
-  // Filter Nav Items according to user role AND enabled modules
-  const allowedNavItems = useMemo(() => {
+  // Persist collapsed preference
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  // Close mobile drawer when route changes
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [location.pathname]);
+
+  // Filter Nav Sections according to user role, employee linkage, and enabled modules
+  const visibleSections = useMemo(() => {
     const userRole = user?.role || 'EMPLOYEE';
     const isSysAdmin = userRole === 'ADMIN' || userRole === 'SYSTEM_ADMIN';
-    const isOrgAdmin = userRole === 'ORG_ADMIN';
+    const isOrgAdmin = userRole === 'ORG_ADMIN' || userRole === 'ORG_OWNER';
+    const hasEmployeeRecord = Boolean(user?.employee_id);
+    const isSelfServiceRole = userRole === 'EMPLOYEE' || userRole === 'MANAGER';
 
-    return ALL_NAV_ITEMS.filter((item) => {
-      // 1. Role verification
-      const roleAllowed =
-        isSysAdmin ||
-        (isOrgAdmin && (item.roles.includes('ADMIN') || item.roles.includes('ORG_ADMIN'))) ||
-        item.roles.includes(userRole);
+    return NAV_SECTIONS.map((section) => {
+      const items = section.items
+        .filter((item) => {
+          const roleAllowed =
+            isSysAdmin ||
+            (isOrgAdmin && (item.roles.includes('ORG_OWNER') || item.roles.includes('ORG_ADMIN'))) ||
+            item.roles.includes(userRole);
 
-      if (!roleAllowed) return false;
+          if (!roleAllowed) return false;
 
-      // 2. Module & HRMS feature flag verification
-      if (item.moduleId && !isSysAdmin) {
-        if (!isModuleEnabled(item.moduleId)) return false;
-      }
-      if (item.hrmsFlag && !isSysAdmin && !isHrmsEnabled(item.hrmsFlag)) {
-        return false;
-      }
+          if (item.requiresEmployeeOrSelfRole && !isSelfServiceRole && !hasEmployeeRecord) {
+            return false;
+          }
 
-      return true;
-    });
-  }, [user?.role, organization?.modules, organization?.settings, isModuleEnabled, isHrmsEnabled]);
+          if (item.moduleId && !isSysAdmin) {
+            if (!isModuleEnabled(item.moduleId)) return false;
+          }
+          if (item.hrmsFlag && !isSysAdmin && !isHrmsEnabled(item.hrmsFlag)) {
+            return false;
+          }
+
+          return true;
+        })
+        .map((item) => ({
+          ...item,
+          label: isSysAdmin && item.sysAdminLabel ? item.sysAdminLabel : item.label,
+        }));
+
+      return { ...section, items };
+    }).filter((section) => section.items.length > 0);
+  }, [user?.role, user?.employee_id, organization?.modules, organization?.settings, isModuleEnabled, isHrmsEnabled]);
 
   // Load live notifications
   useEffect(() => {
@@ -331,16 +359,44 @@ export default function AppShell() {
       if (notifRef.current && !notifRef.current.contains(e.target)) {
         setNotifOpen(false);
       }
+      if (orgMenuRef.current && !orgMenuRef.current.contains(e.target)) {
+        setOrgMenuOpen(false);
+      }
     }
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  async function handleSwitchOrganization(targetOrgId) {
+    if (!targetOrgId || targetOrgId === organization?.id) {
+      setOrgMenuOpen(false);
+      return;
+    }
+    setSwitchingOrgId(targetOrgId);
+    try {
+      const res = await api.post('/auth/switch-organization', { organizationId: targetOrgId });
+      if (res?.data?.data?.user) {
+        dispatch(setCredentials(res.data.data));
+        queryClient.invalidateQueries();
+        setOrgMenuOpen(false);
+      }
+    } catch (_) {
+      // ignore
+    } finally {
+      setSwitchingOrgId(null);
+    }
+  }
 
   async function handleLogout() {
     try {
       await api.post('/auth/logout');
     } catch (_) {
       // ignore errors — always clear client state
+    }
+    consumeReturnPath('/dashboard');
+    queryClient.clear();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('paypeople:clear-offline-cache'));
     }
     dispatch(logoutSuccess());
     navigate('/login', { replace: true });
@@ -349,53 +405,119 @@ export default function AppShell() {
   const displayName = user?.full_name || '—';
   const displayEmail = user?.email || '—';
   const displayRole = formatRole(user?.role);
-  const isAnyAdmin = user?.role === 'ADMIN' || user?.role === 'SYSTEM_ADMIN' || user?.role === 'ORG_ADMIN';
+  const isAnyAdmin = ['ADMIN', 'SYSTEM_ADMIN', 'ORG_OWNER', 'ORG_ADMIN'].includes(user?.role);
+  const orgLogoUrl = organization?.logo_url || organization?.logoUrl || null;
 
   return (
-    <div className={`shell ${collapsed ? 'shell--collapsed' : ''}`}>
+    <div className={`shell ${collapsed ? 'shell--collapsed' : ''} ${mobileOpen ? 'shell--mobile-open' : ''}`}>
+      {/* Mobile Drawer Backdrop */}
+      {mobileOpen && (
+        <div
+          className="sidebar-backdrop"
+          onClick={() => setMobileOpen(false)}
+          aria-hidden="true"
+        />
+      )}
 
-      {/* ── Sidebar ── */}
-      <aside className="sidebar">
-        {/* Brand */}
+      {/* ── Structured Sidebar ── */}
+      <aside className="sidebar" aria-label="Main navigation">
+        {/* Brand Header + Collapse Toggle */}
         <div className="sidebar__brand">
-          <div className="sidebar__brand-logo">
-            <img src={logo} alt="Paypeople" />
-          </div>
-          {!collapsed && <span className="sidebar__brand-name">Paypeople</span>}
+          <NavLink to="/dashboard" className="sidebar__brand-link" title="Paypeople Dashboard">
+            <div className="sidebar__brand-logo">
+              <img src={logo} alt="Paypeople" />
+            </div>
+            {!collapsed && (
+              <div className="sidebar__brand-text">
+                <span className="sidebar__brand-name">Paypeople</span>
+                <span className="sidebar__brand-sub">HRMS &amp; Payroll</span>
+              </div>
+            )}
+          </NavLink>
+
+          <button
+            type="button"
+            className="sidebar__collapse-btn sidebar__collapse-btn--desktop"
+            onClick={toggleCollapsed}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+          </button>
+
+          <button
+            type="button"
+            className="sidebar__collapse-btn sidebar__collapse-btn--mobile"
+            onClick={() => setMobileOpen(false)}
+            aria-label="Close navigation menu"
+          >
+            <X size={17} />
+          </button>
         </div>
 
-        {/* Nav */}
+        {/* Grouped Navigation */}
         <nav className="sidebar__nav">
-          {allowedNavItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.to === '/dashboard'}
-              className={({ isActive }) =>
-                `sidebar__nav-item${isActive ? ' sidebar__nav-item--active' : ''}`
-              }
-              title={collapsed ? item.label : undefined}
-            >
-              <span className="sidebar__nav-icon">{item.icon}</span>
-              {!collapsed && <span className="sidebar__nav-label">{item.label}</span>}
-            </NavLink>
+          {visibleSections.map((section, sectionIdx) => (
+            <div key={section.id} className="sidebar__section">
+              {!collapsed ? (
+                <div className="sidebar__section-title">{section.title}</div>
+              ) : (
+                sectionIdx > 0 && <div className="sidebar__section-divider" aria-hidden="true" />
+              )}
+
+              <div className="sidebar__section-items">
+                {section.items.map(({ to, label, Icon }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    end={to === '/dashboard'}
+                    className={({ isActive }) =>
+                      `sidebar__nav-item${isActive ? ' sidebar__nav-item--active' : ''}`
+                    }
+                    title={collapsed ? label : undefined}
+                  >
+                    <span className="sidebar__nav-icon">
+                      <Icon size={18} strokeWidth={1.85} />
+                    </span>
+                    {!collapsed && <span className="sidebar__nav-label">{label}</span>}
+                  </NavLink>
+                ))}
+              </div>
+            </div>
           ))}
         </nav>
 
-        {/* Footer */}
+        {/* Footer User Card */}
         <div className="sidebar__footer">
-          <button
-            className="sidebar__collapse-btn"
-            onClick={() => setCollapsed((v) => !v)}
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          <div
+            className="sidebar__user-card"
+            onClick={() => navigate('/profile')}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') navigate('/profile');
+            }}
+            title={collapsed ? `${displayName} (${displayRole})` : 'Open My Profile'}
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              {collapsed
-                ? <polyline points="9 18 15 12 9 6" />
-                : <polyline points="15 18 9 12 15 6" />
-              }
-            </svg>
-          </button>
+            <div className="sidebar__user-avatar">{initials(displayName)}</div>
+            {!collapsed && (
+              <div className="sidebar__user-info">
+                <span className="sidebar__user-name">{displayName}</span>
+                <span className="sidebar__user-role">{displayRole}</span>
+              </div>
+            )}
+          </div>
+          {!collapsed && (
+            <button
+              type="button"
+              className="sidebar__user-logout"
+              onClick={handleLogout}
+              title="Sign out"
+              aria-label="Sign out"
+            >
+              <LogOut size={15} />
+            </button>
+          )}
         </div>
       </aside>
 
@@ -404,32 +526,108 @@ export default function AppShell() {
         {/* Dash Navbar */}
         <header className="dash-navbar">
           <div className="dash-navbar__left">
-            {isAnyAdmin ? (
-              <NavLink to="/organizations" className="org-indicator-pill org-indicator-pill--link" title="Click to view & edit Organization details">
-                <span className="org-indicator-pill__icon">🏢</span>
-                <span className="org-indicator-pill__name">{organization?.name || 'Paypeople Global Corp'}</span>
-                <span className="org-indicator-pill__code">{organization?.code || 'ORG'}</span>
+            <button
+              type="button"
+              className="dash-navbar__mobile-trigger"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Open navigation menu"
+            >
+              <Menu size={19} />
+            </button>
+
+            {organizations.length > 1 ? (
+              <div className="org-switcher-wrap" ref={orgMenuRef}>
+                <button
+                  type="button"
+                  className={`org-indicator-pill org-indicator-pill--link ${orgMenuOpen ? 'org-indicator-pill--open' : ''}`}
+                  onClick={() => setOrgMenuOpen((v) => !v)}
+                  title="Switch Active Organisation"
+                  aria-expanded={orgMenuOpen}
+                >
+                  {orgLogoUrl ? (
+                    <img src={orgLogoUrl} alt="" className="org-indicator-pill__logo" />
+                  ) : (
+                    <Building2 size={15} className="org-indicator-pill__icon" />
+                  )}
+                  <span className="org-indicator-pill__name">{organization?.name || 'Paypeople Workspace'}</span>
+                  <ChevronDown size={13} className="org-indicator-pill__chevron" />
+                </button>
+
+                {orgMenuOpen && (
+                  <div className="org-switcher-dropdown" role="menu">
+                    <div className="org-switcher-dropdown__header">
+                      Switch Organisation ({organizations.length})
+                    </div>
+                    <div className="org-switcher-dropdown__list">
+                      {organizations.map((orgItem) => {
+                        const isActive = orgItem.id === organization?.id;
+                        return (
+                          <button
+                            key={orgItem.id}
+                            type="button"
+                            className={`org-switcher-dropdown__item ${isActive ? 'org-switcher-dropdown__item--active' : ''}`}
+                            onClick={() => handleSwitchOrganization(orgItem.id)}
+                            disabled={Boolean(switchingOrgId)}
+                            role="menuitem"
+                          >
+                            <div className="org-switcher-dropdown__item-left">
+                              {orgItem.logo_url ? (
+                                <img src={orgItem.logo_url} alt="" className="org-switcher-dropdown__item-logo" />
+                              ) : (
+                                <div className="org-switcher-dropdown__item-avatar">
+                                  {(orgItem.name || 'O').charAt(0).toUpperCase()}
+                                </div>
+                              )}
+                              <div>
+                                <div className="org-switcher-dropdown__item-name">{orgItem.name}</div>
+                                <div className="org-switcher-dropdown__item-meta">
+                                  {orgItem.code} &bull; {formatRole(orgItem.role)}
+                                </div>
+                              </div>
+                            </div>
+                            {isActive && <Check size={14} className="org-switcher-dropdown__check" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {isAnyAdmin && (
+                      <button
+                        type="button"
+                        className="org-switcher-dropdown__footer"
+                        onClick={() => {
+                          setOrgMenuOpen(false);
+                          navigate('/organizations');
+                        }}
+                      >
+                        <Building2 size={14} />
+                        <span>Manage Organisation Settings</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : isAnyAdmin ? (
+              <NavLink to="/organizations" className="org-indicator-pill org-indicator-pill--link" title="View & edit Organization details">
+                {orgLogoUrl ? (
+                  <img src={orgLogoUrl} alt="" className="org-indicator-pill__logo" />
+                ) : (
+                  <Building2 size={15} className="org-indicator-pill__icon" />
+                )}
+                <span className="org-indicator-pill__name">{organization?.name || 'Paypeople Workspace'}</span>
               </NavLink>
             ) : (
               <div className="org-indicator-pill">
-                <span className="org-indicator-pill__icon">🏢</span>
-                <span className="org-indicator-pill__name">{organization?.name || 'Paypeople Global Corp'}</span>
-                <span className="org-indicator-pill__code">{organization?.code || 'ORG'}</span>
+                {orgLogoUrl ? (
+                  <img src={orgLogoUrl} alt="" className="org-indicator-pill__logo" />
+                ) : (
+                  <Building2 size={15} className="org-indicator-pill__icon" />
+                )}
+                <span className="org-indicator-pill__name">{organization?.name || 'Paypeople Workspace'}</span>
               </div>
             )}
           </div>
 
           <div className="dash-navbar__right">
-            {isAnyAdmin && (
-              <NavLink to="/settings/customization" className="dash-navbar__quick-link" title="Open Customization Center">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="3" />
-                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-                </svg>
-                <span>Customize</span>
-              </NavLink>
-            )}
-
             {/* Notification Bell */}
             {isNotificationsEnabled && (
               <div style={{ position: 'relative' }} ref={notifRef}>
@@ -439,10 +637,7 @@ export default function AppShell() {
                   title="Notifications"
                   aria-label="View notifications"
                 >
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-                    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-                  </svg>
+                  <Bell size={18} />
                   {notifications.some((n) => !n.isRead) && <span className="dash-navbar__notif-dot" />}
                 </button>
 
@@ -492,25 +687,16 @@ export default function AppShell() {
                   <span className="dash-navbar__profile-name">{displayName}</span>
                   <span className="dash-navbar__profile-role">{displayRole}</span>
                 </div>
-                <svg
+                <ChevronDown
+                  size={14}
+                  strokeWidth={2.5}
                   className={`dash-navbar__chevron ${menuOpen ? 'dash-navbar__chevron--open' : ''}`}
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <polyline points="6 9 12 15 18 9" />
-                </svg>
+                />
               </button>
 
               {/* Floating Dropdown Menu */}
               {menuOpen && (
                 <div className="dash-navbar__dropdown" role="menu">
-                  {/* Top user header */}
                   <div className="dash-navbar__dropdown-header">
                     <div className="dash-navbar__dropdown-name">{displayName}</div>
                     <div className="dash-navbar__dropdown-email">{displayEmail}</div>
@@ -518,7 +704,6 @@ export default function AppShell() {
 
                   <div className="dash-navbar__dropdown-divider" />
 
-                  {/* Role row */}
                   <div className="dash-navbar__dropdown-role-row">
                     <span className="dash-navbar__dropdown-role-label">Role:</span>
                     <span className="dash-navbar__dropdown-role-value">{displayRole}</span>
@@ -526,7 +711,6 @@ export default function AppShell() {
 
                   <div className="dash-navbar__dropdown-divider" />
 
-                  {/* My Profile */}
                   <button
                     className="dash-navbar__dropdown-item"
                     onClick={() => {
@@ -535,14 +719,10 @@ export default function AppShell() {
                     }}
                     role="menuitem"
                   >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                      <circle cx="12" cy="7" r="4" />
-                    </svg>
+                    <UserCircle size={16} />
                     <span>My Profile</span>
                   </button>
 
-                  {/* Appearance & Theme */}
                   <button
                     className="dash-navbar__dropdown-item"
                     onClick={() => {
@@ -551,17 +731,10 @@ export default function AppShell() {
                     }}
                     role="menuitem"
                   >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
-                      <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
-                      <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
-                      <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
-                      <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
-                    </svg>
+                    <Palette size={16} />
                     <span>Theme &amp; Appearance</span>
                   </button>
 
-                  {/* Change Password */}
                   <button
                     className="dash-navbar__dropdown-item"
                     onClick={() => {
@@ -570,14 +743,10 @@ export default function AppShell() {
                     }}
                     role="menuitem"
                   >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                    </svg>
+                    <Lock size={16} />
                     <span>Change Password</span>
                   </button>
 
-                  {/* Organization Settings (Admins) */}
                   {isAnyAdmin && (
                     <button
                       className="dash-navbar__dropdown-item"
@@ -587,15 +756,11 @@ export default function AppShell() {
                       }}
                       role="menuitem"
                     >
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                        <polyline points="9 22 9 12 15 12 15 22" />
-                      </svg>
+                      <Building2 size={16} />
                       <span>Organization Details</span>
                     </button>
                   )}
 
-                  {/* Support & Contact */}
                   <a
                     className="dash-navbar__dropdown-item"
                     href="https://wa.me/919898243002"
@@ -605,15 +770,12 @@ export default function AppShell() {
                     title="Contact Hiren Soni on WhatsApp (+91 9898243002)"
                     style={{ textDecoration: 'none' }}
                   >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: '#16a34a' }}>
-                      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12a19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 3.6 1.18h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L7.91 8.73a16 16 0 0 0 6 6l.92-.92a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" />
-                    </svg>
+                    <Phone size={16} style={{ color: '#16a34a' }} />
                     <span>Support: Hiren Soni</span>
                   </a>
 
                   <div className="dash-navbar__dropdown-divider" />
 
-                  {/* Sign out row */}
                   <button
                     className="dash-navbar__dropdown-logout"
                     onClick={() => {
@@ -622,11 +784,7 @@ export default function AppShell() {
                     }}
                     role="menuitem"
                   >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                      <polyline points="16 17 21 12 16 7" />
-                      <line x1="21" y1="12" x2="9" y2="12" />
-                    </svg>
+                    <LogOut size={16} />
                     <span>Sign out</span>
                   </button>
                 </div>

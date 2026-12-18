@@ -174,17 +174,27 @@ export default function AttendancePage() {
     overtimeApproved: true,
   });
 
-  // Fetch today's record for employee self-service
+  // Fetch today's record for employee self-service (IST date matching backend, with 1 retry on transient 5xx)
   const fetchTodayRecord = useCallback(async () => {
-    try {
-      const todayISO = new Date().toISOString().slice(0, 10);
-      const res = await api.get('/attendance', {
-        params: {
-          start_date: todayISO,
-          end_date: todayISO,
-          limit: 1,
-        },
+    const todayISO = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const attemptFetch = () =>
+      api.get('/attendance', {
+        params: { start_date: todayISO, end_date: todayISO, limit: 1 },
+        timeout: 25000,
       });
+
+    try {
+      let res;
+      try {
+        res = await attemptFetch();
+      } catch (err) {
+        if (!err.response || err.response.status >= 500) {
+          await new Promise((r) => setTimeout(r, 600));
+          res = await attemptFetch();
+        } else {
+          throw err;
+        }
+      }
       const items = Array.isArray(res.data?.data)
         ? res.data.data
         : Array.isArray(res.data?.data?.items)
@@ -192,7 +202,7 @@ export default function AttendancePage() {
         : [];
       setTodayRecord(items[0] || null);
     } catch {
-      // ignore
+      // ignore after retry
     }
   }, []);
 
@@ -588,10 +598,11 @@ export default function AttendancePage() {
                   <span>{actionLoading ? 'Checking In...' : 'Check In'}</span>
                 </button>
               ) : !todayRecord.check_out ? (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
                   <span className="att-header__status-pill att-header__status-pill--active">
                     <Clock size={14} />
-                    In: {formatTimeDisplay(todayRecord.check_in)}
+                    In: {formatTimeDisplay(todayRecord.active_session_check_in || todayRecord.check_in)}
+                    {todayRecord.session_count > 1 && ` (Session ${todayRecord.session_count})`}
                     <WorkLocationBadge location={todayRecord.work_location} compact />
                   </span>
                   <button
@@ -604,13 +615,25 @@ export default function AttendancePage() {
                   </button>
                 </div>
               ) : (
-                <span className="att-header__status-pill">
-                  <CheckCircle2 size={15} color="#16a34a" />
-                  <span>
-                    Today: {formatTimeDisplay(todayRecord.check_in)} – {formatTimeDisplay(todayRecord.check_out)} ({formatWorkedDisplay(todayRecord.worked_hours)})
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  <span className="att-header__status-pill">
+                    <CheckCircle2 size={15} color="#16a34a" />
+                    <span>
+                      Today: {formatTimeDisplay(todayRecord.check_in)} – {formatTimeDisplay(todayRecord.check_out)} ({formatWorkedDisplay(todayRecord.worked_hours)})
+                      {todayRecord.session_count > 1 && ` · ${todayRecord.session_count} sessions`}
+                    </span>
+                    <WorkLocationBadge location={todayRecord.work_location} compact />
                   </span>
-                  <WorkLocationBadge location={todayRecord.work_location} compact />
-                </span>
+                  <button
+                    className="att-header__checkin-btn att-header__checkin-btn--in"
+                    onClick={handleSelfCheckIn}
+                    disabled={actionLoading}
+                    title="Start another check-in session for today"
+                  >
+                    <Clock size={15} />
+                    <span>{actionLoading ? 'Checking In...' : 'Check In Again'}</span>
+                  </button>
+                </div>
               )}
             </div>
           )}
@@ -837,13 +860,16 @@ export default function AttendancePage() {
       {isEmployeeRole && todayRecord && !todayRecord.check_out && (
         <div className="att-hero-card" style={{ background: 'linear-gradient(135deg, #1e293b 0%, #334155 100%)' }}>
           <div className="att-hero-card__left">
-            <span className="att-hero-card__tag" style={{ color: '#86efac' }}>Currently Checked In</span>
+            <span className="att-hero-card__tag" style={{ color: '#86efac' }}>
+              Currently Checked In{todayRecord.session_count > 1 ? ` · Session ${todayRecord.session_count}` : ''}
+            </span>
             <h2 className="att-hero-card__title" style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-              <span>Working since {formatTimeDisplay(todayRecord.check_in)} IST</span>
+              <span>Working since {formatTimeDisplay(todayRecord.active_session_check_in || todayRecord.check_in)} IST</span>
               <WorkLocationBadge location={todayRecord.work_location} compact />
             </h2>
             <p className="att-hero-card__desc">
-              Remember to mark check-out when your shift ends to finalize your worked hours.
+              {todayRecord.worked_hours ? `Previous sessions today: ${formatWorkedDisplay(todayRecord.worked_hours)}. ` : ''}
+              Remember to mark check-out when this session ends to finalize your worked hours.
             </p>
           </div>
           <div className="att-hero-card__right">
@@ -854,6 +880,32 @@ export default function AttendancePage() {
             >
               <Clock size={18} />
               <span>{actionLoading ? 'Checking Out...' : 'Mark Check Out'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+      {isEmployeeRole && todayRecord && todayRecord.check_out && (
+        <div className="att-hero-card" style={{ background: 'linear-gradient(135deg, #065f46 0%, #047857 100%)' }}>
+          <div className="att-hero-card__left">
+            <span className="att-hero-card__tag" style={{ color: '#a7f3d0' }}>
+              Session Completed · {todayRecord.session_count || 1} {(todayRecord.session_count || 1) === 1 ? 'Session' : 'Sessions'} Today
+            </span>
+            <h2 className="att-hero-card__title" style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+              <span>Worked {formatWorkedDisplay(todayRecord.worked_hours)} ({formatTimeDisplay(todayRecord.check_in)} – {formatTimeDisplay(todayRecord.check_out)} IST)</span>
+              <WorkLocationBadge location={todayRecord.work_location} compact />
+            </h2>
+            <p className="att-hero-card__desc">
+              Rejoining work again today? Click Check In Again to start a new session — your total daily hours will update automatically.
+            </p>
+          </div>
+          <div className="att-hero-card__right">
+            <button
+              className="att-hero-card__btn att-hero-card__btn--in"
+              onClick={handleSelfCheckIn}
+              disabled={actionLoading}
+            >
+              <Clock size={18} />
+              <span>{actionLoading ? 'Checking In...' : 'Check In Again'}</span>
             </button>
           </div>
         </div>

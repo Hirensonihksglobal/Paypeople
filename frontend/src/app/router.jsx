@@ -7,6 +7,9 @@ import RequireAuth from './guards/RequireAuth.jsx';
 import RequireRole from './guards/RequireRole.jsx';
 import RequireModule from './guards/RequireModule.jsx';
 import LoginPage from '../features/auth/pages/LoginPage.jsx';
+import RegisterPage from '../features/auth/pages/RegisterPage.jsx';
+import ForgotPasswordPage from '../features/auth/pages/ForgotPasswordPage.jsx';
+import AcceptInvitePage from '../features/auth/pages/AcceptInvitePage.jsx';
 
 // ─── Code-Split Route Components (Instant initial load & code-splitting) ──────
 const DashboardPage = lazy(() => import('../features/dashboard/pages/DashboardPage.jsx'));
@@ -19,6 +22,7 @@ const AttendancePage = lazy(() => import('../features/attendance/pages/Attendanc
 const TimeOffPage = lazy(() => import('../features/timeoff/pages/TimeOffPage.jsx'));
 const PayrunsPage = lazy(() => import('../features/payroll-run/pages/PayrunsPage.jsx'));
 const PayslipDetailPage = lazy(() => import('../features/payroll-run/pages/PayslipDetailPage.jsx'));
+const MyPayslipsPage = lazy(() => import('../features/payroll-run/pages/MyPayslipsPage.jsx'));
 const ReportsPage = lazy(() => import('../features/reports/pages/ReportsPage.jsx'));
 const SalaryConfigPage = lazy(() => import('../features/payroll-config/pages/SalaryConfigPage.jsx'));
 const AdminPage = lazy(() => import('../features/admin/pages/AdminPage.jsx'));
@@ -31,10 +35,9 @@ const PerformancePage = lazy(() => import('../features/performance/pages/Perform
 const PoliciesPage = lazy(() => import('../features/policies/pages/PoliciesPage.jsx'));
 
 // Role Groups
-const ALL_ADMIN_ROLES = ['SYSTEM_ADMIN', 'ORG_ADMIN', 'ADMIN'];
-const HR_AND_PAYROLL_ROLES = ['SYSTEM_ADMIN', 'ORG_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_PAYROLL_MANAGER', 'HR_PAYROLL_USER', 'MANAGER'];
-const PAYROLL_ROLES = ['SYSTEM_ADMIN', 'ORG_ADMIN', 'ADMIN', 'HR_PAYROLL_MANAGER', 'HR_PAYROLL_USER'];
-const SYSTEM_ADMIN_ONLY = ['SYSTEM_ADMIN', 'ADMIN'];
+const ALL_ADMIN_ROLES = ['SYSTEM_ADMIN', 'ORG_OWNER', 'ORG_ADMIN', 'ADMIN'];
+const HR_AND_PAYROLL_ROLES = ['SYSTEM_ADMIN', 'ORG_OWNER', 'ORG_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_PAYROLL_MANAGER', 'HR_PAYROLL_USER', 'MANAGER'];
+const PAYROLL_ROLES = ['SYSTEM_ADMIN', 'ORG_OWNER', 'ORG_ADMIN', 'ADMIN', 'HR_PAYROLL_MANAGER', 'HR_PAYROLL_USER', 'ACCOUNTANT'];
 
 // Lightweight layout-preserving loader bar (keeps AppShell mounted without flicker)
 function RouteLoadingFallback() {
@@ -74,6 +77,10 @@ export default function Router() {
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/accept-invite" element={<AcceptInvitePage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/session-expired" element={<LoginPage defaultSessionExpired />} />
 
         <Route element={<RequireAuth />}>
           <Route element={<AppShell />}>
@@ -132,6 +139,11 @@ export default function Router() {
               </Route>
             </Route>
 
+            {/* Self-Service Payslips — all employees & managers (module gated) */}
+            <Route element={<RequireModule moduleId="payroll" />}>
+              <Route path="/my-payslips" element={<MyPayslipsPage />} />
+            </Route>
+
             {/* Payroll / Payruns & Salary Config — module gated */}
             <Route element={<RequireRole roles={PAYROLL_ROLES} />}>
               <Route element={<RequireModule moduleId="payroll" />}>
@@ -146,15 +158,11 @@ export default function Router() {
               </Route>
             </Route>
 
-            {/* Customization Center — Organization & System Admins */}
+            {/* Customization Center, Organisation Settings & User Access */}
             <Route element={<RequireRole roles={ALL_ADMIN_ROLES} />}>
               <Route path="/settings/customization" element={<CustomizationPage />} />
-            </Route>
-
-            {/* Platform Management & User Admin — System Admins */}
-            <Route element={<RequireRole roles={SYSTEM_ADMIN_ONLY} />}>
-              <Route path="/organizations" element={<OrganizationsPage />} />
               <Route path="/admin" element={<AdminPage />} />
+              <Route path="/organizations" element={<OrganizationsPage />} />
             </Route>
           </Route>
         </Route>

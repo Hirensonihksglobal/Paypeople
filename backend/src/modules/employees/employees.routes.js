@@ -73,7 +73,7 @@ const createEmployeeSchema = z.object({
   probation_end_date: dateStringSchema.nullable().optional(),
   notice_period_start_date: dateStringSchema.nullable().optional(),
   notice_period_end_date: dateStringSchema.nullable().optional(),
-  role: z.enum(['EMPLOYEE', 'MANAGER', 'HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ADMIN']).optional(),
+  role: z.enum(['EMPLOYEE', 'MANAGER', 'ACCOUNTANT', 'HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ORG_ADMIN', 'ADMIN']).optional(),
   initial_leaves: z.record(z.any()).optional(),
   allocations: z.record(z.any()).optional(),
 });

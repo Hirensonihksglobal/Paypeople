@@ -19,26 +19,36 @@ function parseDateFilters(filters) {
 
 export async function getDashboardMetrics(filters = {}) {
   const { start, end } = parseDateFilters(filters);
+  const organizationId = filters.organization_id || null;
   const departmentId = filters.department_id || null;
   const employeeType = filters.employee_type || null;
+
+  const employeeScope = {
+    ...(organizationId ? { organizationId } : {}),
+    ...(departmentId ? { departmentId } : {}),
+  };
 
   // Shared Where Clauses
   const payslipWhere = {
     periodStart: { lte: end },
     periodEnd: { gte: start },
-    ...(departmentId ? { employee: { departmentId } } : {}),
+    ...(Object.keys(employeeScope).length ? { employee: employeeScope } : {}),
     ...(employeeType ? { contract: { contractType: employeeType } } : {}),
   };
 
   const attendanceWhere = {
     attendanceDate: { gte: start, lte: end },
-    ...(departmentId ? { employee: { departmentId } } : {}),
-    ...(employeeType
+    ...((Object.keys(employeeScope).length || employeeType)
       ? {
           employee: {
-            contracts: {
-              some: { contractType: employeeType, status: 'ACTIVE' },
-            },
+            ...employeeScope,
+            ...(employeeType
+              ? {
+                  contracts: {
+                    some: { contractType: employeeType, status: 'ACTIVE' },
+                  },
+                }
+              : {}),
           },
         }
       : {}),
@@ -47,13 +57,17 @@ export async function getDashboardMetrics(filters = {}) {
   const timeOffWhere = {
     dateFrom: { lte: end },
     dateTo: { gte: start },
-    ...(departmentId ? { employee: { departmentId } } : {}),
-    ...(employeeType
+    ...((Object.keys(employeeScope).length || employeeType)
       ? {
           employee: {
-            contracts: {
-              some: { contractType: employeeType, status: 'ACTIVE' },
-            },
+            ...employeeScope,
+            ...(employeeType
+              ? {
+                  contracts: {
+                    some: { contractType: employeeType, status: 'ACTIVE' },
+                  },
+                }
+              : {}),
           },
         }
       : {}),
@@ -117,6 +131,7 @@ export async function getDashboardMetrics(filters = {}) {
       LEFT JOIN departments d ON e.department_id = d.id
       LEFT JOIN contracts c ON p.contract_id = c.id
       WHERE p.period_start <= ${end} AND p.period_end >= ${start}
+        ${organizationId ? Prisma.sql`AND e.organization_id = ${organizationId}::uuid` : Prisma.empty}
         ${departmentId ? Prisma.sql`AND e.department_id = ${departmentId}::uuid` : Prisma.empty}
         ${employeeType ? Prisma.sql`AND c.contract_type = ${employeeType}::"ContractType"` : Prisma.empty}
       GROUP BY d.name
@@ -132,6 +147,7 @@ export async function getDashboardMetrics(filters = {}) {
       JOIN employees e ON p.employee_id = e.id
       LEFT JOIN contracts c ON p.contract_id = c.id
       WHERE p.period_start <= ${end} AND p.period_end >= ${start}
+        ${organizationId ? Prisma.sql`AND e.organization_id = ${organizationId}::uuid` : Prisma.empty}
         ${departmentId ? Prisma.sql`AND e.department_id = ${departmentId}::uuid` : Prisma.empty}
         ${employeeType ? Prisma.sql`AND c.contract_type = ${employeeType}::"ContractType"` : Prisma.empty}
       GROUP BY TO_CHAR(p.period_start, 'YYYY-MM')
@@ -142,7 +158,7 @@ export async function getDashboardMetrics(filters = {}) {
     prisma.payrollWarning.findMany({
       where: {
         resolved: false,
-        ...(departmentId ? { payslip: { employee: { departmentId } } } : {}),
+        ...(Object.keys(employeeScope).length ? { payslip: { employee: employeeScope } } : {}),
       },
       orderBy: { createdAt: 'desc' },
       take: 20,
@@ -153,7 +169,7 @@ export async function getDashboardMetrics(filters = {}) {
     prisma.employee.findMany({
       where: {
         status: 'ACTIVE',
-        ...(departmentId ? { departmentId } : {}),
+        ...employeeScope,
         contracts: {
           none: {
             status: 'ACTIVE',
@@ -169,7 +185,7 @@ export async function getDashboardMetrics(filters = {}) {
     prisma.timeOffRequest.findMany({
       where: {
         status: 'TO_APPROVE',
-        ...(departmentId ? { employee: { departmentId } } : {}),
+        ...(Object.keys(employeeScope).length ? { employee: employeeScope } : {}),
       },
       orderBy: { createdAt: 'desc' },
       take: 10,
@@ -189,7 +205,7 @@ export async function getDashboardMetrics(filters = {}) {
     prisma.employee.count({
       where: {
         status: 'ACTIVE',
-        ...(departmentId ? { departmentId } : {}),
+        ...employeeScope,
       },
     }),
 
@@ -207,7 +223,10 @@ export async function getDashboardMetrics(filters = {}) {
 
     // 14. Active Time Off Types
     prisma.timeOffType.findMany({
-      where: { isActive: true },
+      where: {
+        isActive: true,
+        ...(organizationId ? { organizationId } : {}),
+      },
       select: { id: true, name: true },
       orderBy: { name: 'asc' },
     }),
@@ -217,7 +236,7 @@ export async function getDashboardMetrics(filters = {}) {
       by: ['typeId'],
       where: {
         status: 'APPROVED',
-        ...(departmentId ? { employee: { departmentId } } : {}),
+        ...(Object.keys(employeeScope).length ? { employee: employeeScope } : {}),
       },
       _sum: { allocatedDays: true, takenDays: true },
     }),
@@ -233,7 +252,9 @@ export async function getDashboardMetrics(filters = {}) {
       LEFT JOIN payslips p ON p.employee_id = e.id
         AND p.period_start <= ${end} AND p.period_end >= ${start}
         ${employeeType ? Prisma.sql`AND EXISTS (SELECT 1 FROM contracts c WHERE c.id = p.contract_id AND c.contract_type = ${employeeType}::"ContractType")` : Prisma.empty}
-      ${departmentId ? Prisma.sql`WHERE d.id = ${departmentId}::uuid` : Prisma.empty}
+      WHERE 1=1
+        ${organizationId ? Prisma.sql`AND d.organization_id = ${organizationId}::uuid` : Prisma.empty}
+        ${departmentId ? Prisma.sql`AND d.id = ${departmentId}::uuid` : Prisma.empty}
       GROUP BY d.id, d.name
       ORDER BY d.name ASC
     `,

@@ -1,10 +1,9 @@
-import { PrismaClient } from '@prisma/client';
+import crypto from 'node:crypto';
+import { prisma } from '../../shared/prisma.js';
 import { AppError } from '../../shared/errors.js';
 import { getBusinessAttendanceDate } from '../../shared/timezone.js';
 import { writeAudit } from '../../shared/audit.js';
 import { getOrgHrmsSettings } from '../organizations/hrms-settings.service.js';
-
-const prisma = new PrismaClient();
 
 async function assertWorkLocationAllowed(organizationId, workLocation) {
   if (!workLocation) return 'OFFICE';
@@ -83,6 +82,25 @@ async function getBreakHours(employeeId, date) {
   return (line?.breakMinutes ?? 0) / 60;
 }
 
+const normalizeSessions = (a) => {
+  if (Array.isArray(a.sessions) && a.sessions.length > 0) {
+    return a.sessions;
+  }
+  if (a.checkIn) {
+    return [
+      {
+        id: a.id,
+        check_in: a.checkIn instanceof Date ? a.checkIn.toISOString() : a.checkIn,
+        check_out: a.checkOut ? (a.checkOut instanceof Date ? a.checkOut.toISOString() : a.checkOut) : null,
+        worked_hours: a.workedHours !== null ? Number(a.workedHours) : null,
+        work_location: a.workLocation || 'OFFICE',
+        work_location_note: a.workLocationNote || null,
+      },
+    ];
+  }
+  return [];
+};
+
 const formatAttendance = (a) => {
   // Effective status: an open record (checked in, never checked out) from a
   // PAST business date is reported as MISSING_CHECKOUT. The stored status is
@@ -93,6 +111,9 @@ const formatAttendance = (a) => {
   const dateStr = a.attendanceDate instanceof Date
     ? a.attendanceDate.toISOString().slice(0, 10)
     : (typeof a.attendanceDate === 'string' ? a.attendanceDate.slice(0, 10) : a.attendanceDate);
+
+  const sessions = normalizeSessions(a);
+  const openSession = sessions.find((s) => !s.check_out) || null;
 
   return {
     id: a.id,
@@ -108,6 +129,10 @@ const formatAttendance = (a) => {
     attendance_date: dateStr,
     check_in: a.checkIn,
     check_out: a.checkOut,
+    active_session_open: Boolean(a.checkIn && !a.checkOut),
+    active_session_check_in: openSession?.check_in || (a.checkIn && !a.checkOut ? a.checkIn : null),
+    session_count: sessions.length,
+    sessions,
     worked_hours: a.workedHours !== null ? Number(a.workedHours) : null,
     overtime_hours: Number(a.overtimeHours || 0),
     approved_overtime_hours: a.approvedOvertimeHours !== null && a.approvedOvertimeHours !== undefined ? Number(a.approvedOvertimeHours) : Number(a.overtimeHours || 0),
@@ -126,6 +151,7 @@ const formatAttendance = (a) => {
 export async function listAttendance({
   employee_id,
   manager_employee_id,
+  organization_id,
   start_date,
   end_date,
   status,
@@ -135,14 +161,22 @@ export async function listAttendance({
   page = 1,
   limit = 20,
 } = {}) {
+  const andClauses = [];
+
+  if (organization_id) {
+    andClauses.push({ employee: { organizationId: organization_id } });
+  }
+
   const where = {};
 
   if (employee_id && employee_id !== 'ALL' && employee_id !== 'all') {
     where.employeeId = employee_id;
   } else if (manager_employee_id) {
-    where.employee = {
-      OR: [{ id: manager_employee_id }, { managerId: manager_employee_id }],
-    };
+    andClauses.push({
+      employee: {
+        OR: [{ id: manager_employee_id }, { managerId: manager_employee_id }],
+      },
+    });
   }
   if (status && status !== 'ALL' && status !== 'all') {
     where.status = status;
@@ -156,11 +190,17 @@ export async function listAttendance({
 
   if (search && search.trim()) {
     const q = search.trim();
-    where.OR = [
-      { employee: { firstName: { contains: q, mode: 'insensitive' } } },
-      { employee: { lastName: { contains: q, mode: 'insensitive' } } },
-      { employee: { employeeCode: { contains: q, mode: 'insensitive' } } },
-    ];
+    andClauses.push({
+      OR: [
+        { employee: { firstName: { contains: q, mode: 'insensitive' } } },
+        { employee: { lastName: { contains: q, mode: 'insensitive' } } },
+        { employee: { employeeCode: { contains: q, mode: 'insensitive' } } },
+      ],
+    });
+  }
+
+  if (andClauses.length) {
+    where.AND = andClauses;
   }
 
   if (start_date || end_date) {
@@ -172,6 +212,7 @@ export async function listAttendance({
   const pageNum = Math.max(1, Number(page) || 1);
   const limitNum = Math.min(100, Math.max(1, Number(limit) || 20));
   const skip = (pageNum - 1) * limitNum;
+  const orgWhere = organization_id ? { employee: { organizationId: organization_id } } : {};
 
   const [total, items, statusGroups, totalAll] = await Promise.all([
     prisma.attendance.count({ where }),
@@ -188,9 +229,10 @@ export async function listAttendance({
     }),
     prisma.attendance.groupBy({
       by: ['status'],
+      where: orgWhere,
       _count: { status: true },
     }),
-    prisma.attendance.count(),
+    prisma.attendance.count({ where: orgWhere }),
   ]);
 
   const statusCounts = {
@@ -221,29 +263,29 @@ export async function listAttendance({
   };
 }
 
-export async function getAttendanceById(id) {
+export async function getAttendanceById(id, organization_id = null) {
   const record = await prisma.attendance.findUnique({
     where: { id },
     include: {
       employee: {
-        select: { id: true, employeeCode: true, firstName: true, lastName: true },
+        select: { id: true, organizationId: true, employeeCode: true, firstName: true, lastName: true },
       },
     },
   });
 
-  if (!record) {
+  if (!record || (organization_id && record.employee?.organizationId !== organization_id)) {
     throw new AppError(404, 'NOT_FOUND', 'Attendance record not found');
   }
 
   return formatAttendance(record);
 }
 
-export async function checkIn({ employee_id, check_in_time, source = 'SELF', work_location = 'OFFICE', work_location_note = null, actorId = null }) {
+export async function checkIn({ employee_id, organization_id = null, check_in_time, source = 'SELF', work_location = 'OFFICE', work_location_note = null, actorId = null }) {
   const employee = await prisma.employee.findUnique({
     where: { id: employee_id },
     include: { workingSchedule: { include: { lines: true } } },
   });
-  if (!employee) {
+  if (!employee || (organization_id && employee.organizationId !== organization_id)) {
     throw new AppError(404, 'NOT_FOUND', 'Employee not found');
   }
 
@@ -262,7 +304,105 @@ export async function checkIn({ employee_id, check_in_time, source = 'SELF', wor
   });
 
   if (existing) {
-    throw new AppError(409, 'DUPLICATE', 'Attendance already recorded for today');
+    // Only reject if the employee currently has an active (unclosed) session.
+    if (!existing.checkOut) {
+      throw new AppError(409, 'DUPLICATE', 'Employee is already checked in for today. Please check out before checking in again.');
+    }
+
+    // If today's entry was pre-filled by Automatic Attendance, convert it to the employee's real live check-in session.
+    if (existing.source === 'AUTO' && source === 'SELF') {
+      const freshSession = [
+        {
+          id: crypto.randomUUID(),
+          check_in: now.toISOString(),
+          check_out: null,
+          worked_hours: null,
+          work_location: allowedLocation,
+          work_location_note: work_location_note || null,
+        },
+      ];
+      const jsDay = now.getDay();
+      const dayLine = employee.workingSchedule?.lines?.find((l) => l.dayOfWeek === jsDay);
+      const GRACE_MINUTES = 15;
+      const status =
+        dayLine && istMinutes(now) > dayLine.startMinutes + GRACE_MINUTES
+          ? 'LATE'
+          : allowedLocation === 'HOME'
+          ? 'WORK_FROM_HOME'
+          : 'PRESENT';
+
+      const updated = await prisma.attendance.update({
+        where: { id: existing.id },
+        data: {
+          checkIn: now,
+          checkOut: null,
+          workedHours: null,
+          overtimeHours: 0,
+          source: 'SELF',
+          status,
+          sessions: freshSession,
+          workLocation: allowedLocation,
+          workLocationNote: work_location_note || null,
+        },
+        include: {
+          employee: {
+            select: { id: true, employeeCode: true, firstName: true, lastName: true },
+          },
+        },
+      });
+
+      await writeAudit(prisma, {
+        actorId,
+        action: 'ATTENDANCE_CHECK_IN',
+        entity: 'attendance',
+        entityId: updated.id,
+        payload: { employee_id, work_location: allowedLocation, overrode_auto: true, source },
+      });
+
+      return formatAttendance(updated);
+    }
+
+    if (check_in_time && now.getTime() <= new Date(existing.checkOut).getTime()) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'New check-in time must be after the previous check-out time');
+    }
+
+    const baseSessions = normalizeSessions(existing).map((s) => ({ ...s }));
+    const nextSessions = [
+      ...baseSessions,
+      {
+        id: crypto.randomUUID(),
+        check_in: now.toISOString(),
+        check_out: null,
+        worked_hours: null,
+        work_location: allowedLocation,
+        work_location_note: work_location_note || null,
+      },
+    ];
+
+    const updated = await prisma.attendance.update({
+      where: { id: existing.id },
+      data: {
+        checkOut: null,
+        sessions: nextSessions,
+        workLocation: allowedLocation,
+        ...(work_location_note !== undefined ? { workLocationNote: work_location_note || null } : {}),
+      },
+      include: {
+        employee: {
+          select: { id: true, employeeCode: true, firstName: true, lastName: true },
+        },
+      },
+    });
+
+    await writeAudit(prisma, {
+      actorId,
+      action: 'ATTENDANCE_RE_CHECK_IN',
+      entity: 'attendance',
+      entityId: updated.id,
+      payload: { employee_id, work_location: allowedLocation, session_count: nextSessions.length, source },
+    });
+
+    return formatAttendance(updated);
   }
 
   // Late inference: more than 15 minutes after the schedule's start time.
@@ -276,10 +416,22 @@ export async function checkIn({ employee_id, check_in_time, source = 'SELF', wor
       ? 'WORK_FROM_HOME'
       : 'PRESENT';
 
+  const initialSessions = [
+    {
+      id: crypto.randomUUID(),
+      check_in: now.toISOString(),
+      check_out: null,
+      worked_hours: null,
+      work_location: allowedLocation,
+      work_location_note: work_location_note || null,
+    },
+  ];
+
   let record;
   try {
     record = await prisma.attendance.create({
       data: {
+        organizationId: employee.organizationId,
         employeeId: employee_id,
         attendanceDate,
         checkIn: now,
@@ -287,6 +439,7 @@ export async function checkIn({ employee_id, check_in_time, source = 'SELF', wor
         source,
         workLocation: allowedLocation,
         workLocationNote: work_location_note || null,
+        sessions: initialSessions,
         isManualOverride: source === 'HR',
       },
       include: {
@@ -314,7 +467,7 @@ export async function checkIn({ employee_id, check_in_time, source = 'SELF', wor
   return formatAttendance(record);
 }
 
-export async function checkOut({ employee_id, check_out_time, work_location, work_location_note, actorId = null }) {
+export async function checkOut({ employee_id, organization_id = null, check_out_time, work_location, work_location_note, actorId = null }) {
   const now = check_out_time ? new Date(check_out_time) : new Date();
   const attendanceDate = getBusinessAttendanceDate(now);
 
@@ -332,23 +485,46 @@ export async function checkOut({ employee_id, check_out_time, work_location, wor
     },
   });
 
-  if (!record) {
+  if (!record || (organization_id && record.employee?.organizationId !== organization_id)) {
     throw new AppError(404, 'NOT_FOUND', 'No check-in record found for today');
   }
 
   if (record.checkOut) {
-    throw new AppError(409, 'STATE_ERROR', 'Employee has already checked out today');
+    throw new AppError(409, 'STATE_ERROR', 'Employee has already checked out. Check in again to start a new session.');
   }
 
-  assertCheckoutAfterCheckin(record.checkIn, now);
+  const sessions = normalizeSessions(record).map((s) => ({ ...s }));
+  const openIdx = sessions.findLastIndex((s) => !s.check_out);
+  const activeSessionStart = openIdx >= 0 ? sessions[openIdx].check_in : record.checkIn;
+
+  assertCheckoutAfterCheckin(activeSessionStart, now);
 
   const allowedLocation = work_location
     ? await assertWorkLocationAllowed(record.employee.organizationId, work_location)
-    : record.workLocation;
+    : (openIdx >= 0 && sessions[openIdx].work_location) || record.workLocation;
+
+  const sessionHours = computeWorkedHours(activeSessionStart, now) ?? 0;
+
+  if (openIdx >= 0) {
+    sessions[openIdx] = {
+      ...sessions[openIdx],
+      check_out: now.toISOString(),
+      worked_hours: sessionHours,
+      work_location: allowedLocation,
+      ...(work_location_note !== undefined ? { work_location_note: work_location_note || null } : {}),
+    };
+  }
 
   const breakHours = await getBreakHours(employee_id, attendanceDate);
-  const rawHours = computeWorkedHours(record.checkIn, now);
-  const workedHours = rawHours === null ? null : Math.max(0, rawHours - breakHours);
+  let workedHours;
+  if (sessions.length <= 1) {
+    // Preserve break deduction for a full single continuous shift (>= 5h); short partial sessions keep exact clocked hours.
+    workedHours = sessionHours >= 5 ? Math.max(0, Number((sessionHours - breakHours).toFixed(2))) : sessionHours;
+  } else {
+    // Multi-session day: employee clocked out between sessions (already took break), so sum actual clocked sessions.
+    const total = sessions.reduce((acc, s) => acc + Number(s.worked_hours || 0), 0);
+    workedHours = Number(total.toFixed(2));
+  }
 
   const overtimeHours = await computeScheduleOvertimeHours(
     employee_id,
@@ -370,6 +546,7 @@ export async function checkOut({ employee_id, check_out_time, work_location, wor
       checkOut: now,
       workedHours,
       overtimeHours,
+      sessions,
       status: nextStatus,
       ...(work_location ? { workLocation: allowedLocation } : {}),
       ...(work_location_note !== undefined ? { workLocationNote: work_location_note } : {}),
@@ -403,7 +580,7 @@ export async function createManualAttendance(data) {
     where: { id: data.employee_id },
     include: { workingSchedule: { include: { lines: true } } },
   });
-  if (!employee) {
+  if (!employee || (data.organization_id && employee.organizationId !== data.organization_id)) {
     throw new AppError(404, 'NOT_FOUND', 'Employee not found');
   }
 
@@ -436,6 +613,7 @@ export async function createManualAttendance(data) {
 
   const record = await prisma.attendance.create({
     data: {
+      organizationId: employee.organizationId,
       employeeId: data.employee_id,
       attendanceDate,
       checkIn: new Date(data.check_in),
@@ -484,7 +662,7 @@ export async function updateAttendance(id, data) {
       },
     },
   });
-  if (!existing) {
+  if (!existing || (data.organization_id && existing.employee?.organizationId !== data.organization_id)) {
     throw new AppError(404, 'NOT_FOUND', 'Attendance record not found');
   }
 
@@ -656,6 +834,7 @@ export async function getAttendanceMatrix({
 
   // 3. Fetch employees
   const empWhere = {};
+  if (organization_id) empWhere.organizationId = organization_id;
   if (employee_id) empWhere.id = employee_id;
   if (manager_employee_id) {
     empWhere.OR = [{ id: manager_employee_id }, { managerId: manager_employee_id }];

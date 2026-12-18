@@ -199,7 +199,7 @@ export async function updatePolicyVersion({ policyId, data, file, user }) {
     where: { id: policyId },
     include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } },
   });
-  if (!existing) {
+  if (!existing || (user?.organization_id && user.role !== 'SYSTEM_ADMIN' && existing.organizationId !== user.organization_id)) {
     throw new AppError(404, 'NOT_FOUND', 'Company policy not found');
   }
 
@@ -283,7 +283,7 @@ export async function acknowledgePolicy({ policyId, user, ipAddress }) {
     where: { id: policyId },
     include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } },
   });
-  if (!policy || policy.status !== 'PUBLISHED') {
+  if (!policy || policy.status !== 'PUBLISHED' || (user?.organization_id && user.role !== 'SYSTEM_ADMIN' && policy.organizationId !== user.organization_id)) {
     throw new AppError(404, 'NOT_FOUND', 'Published policy not found');
   }
 
@@ -325,12 +325,12 @@ export async function acknowledgePolicy({ policyId, user, ipAddress }) {
   return ack;
 }
 
-export async function getPolicyAcknowledgements(policyId) {
+export async function getPolicyAcknowledgements(policyId, user = null) {
   const policy = await prisma.companyPolicy.findUnique({
     where: { id: policyId },
     include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } },
   });
-  if (!policy) {
+  if (!policy || (user?.organization_id && user.role !== 'SYSTEM_ADMIN' && policy.organizationId !== user.organization_id)) {
     throw new AppError(404, 'NOT_FOUND', 'Company policy not found');
   }
 
@@ -392,7 +392,7 @@ export async function getPolicyPdfStreamData({ policyId, versionNumber, user }) 
     where: { id: policyId },
     include: { versions: { orderBy: { versionNumber: 'desc' } } },
   });
-  if (!policy) {
+  if (!policy || (user?.organization_id && user.role !== 'SYSTEM_ADMIN' && policy.organizationId !== user.organization_id)) {
     throw new AppError(404, 'NOT_FOUND', 'Policy not found');
   }
   if (user.role === 'EMPLOYEE' && policy.status !== 'PUBLISHED') {

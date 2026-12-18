@@ -39,11 +39,15 @@ const demoEmployees = [
 ];
 
 async function main() {
+  const org = await prisma.organization.findFirst({ orderBy: { createdAt: 'asc' } });
+  const organizationId = org?.id || '00000000-0000-0000-0000-000000000001';
+
   for (const demo of demoEmployees) {
     const employee = await prisma.employee.upsert({
-      where: { employeeCode: demo.employeeCode },
+      where: { organizationId_employeeCode: { organizationId, employeeCode: demo.employeeCode } },
       update: {},
       create: {
+        organizationId,
         employeeCode: demo.employeeCode,
         firstName: demo.firstName,
         lastName: demo.lastName,
@@ -60,6 +64,7 @@ async function main() {
       if (!exists) {
         await prisma.contract.create({
           data: {
+            organizationId,
             employeeId: employee.id,
             reference: demo.contract.reference,
             startDate: new Date('2026-09-01'),
@@ -77,6 +82,7 @@ async function main() {
       for (let day = 1; day <= demo.attendanceDays; day += 1) {
         const date = new Date(Date.UTC(2026, 8, day)); // September 2026
         rows.push({
+          organizationId,
           employeeId: employee.id,
           attendanceDate: date,
           checkIn: new Date(Date.UTC(2026, 8, day, 4, 30)),
@@ -95,7 +101,7 @@ async function main() {
   }
 
   // Link the demo EMPLOYEE user to DEMO-EMP-001 so /me/payslips works in demos.
-  const rahul = await prisma.employee.findUnique({ where: { employeeCode: 'DEMO-EMP-001' } });
+  const rahul = await prisma.employee.findFirst({ where: { organizationId, employeeCode: 'DEMO-EMP-001' } });
   if (rahul) {
     await prisma.user.updateMany({
       where: { email: 'employee@pay365.dev', employeeId: null },

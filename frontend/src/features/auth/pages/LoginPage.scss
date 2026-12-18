@@ -327,6 +327,29 @@
   text-align: center;
 }
 
+.auth-field-row {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 12px;
+
+  @media (max-width: 520px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.auth-role-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: $radius-md;
+  background: rgba(var(--primary-rgb, 124, 58, 237), 0.06);
+  border: 1px solid rgba(var(--primary-rgb, 124, 58, 237), 0.16);
+  color: #334155;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
 .login-form__link {
   font-size: 13px;
   color: $color-primary;

@@ -1,0 +1,22 @@
+{
+  "name": "Paypeople — HR & Payroll",
+  "short_name": "Paypeople",
+  "description": "Enterprise HR, Attendance & Payroll Automation Platform",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#2357fe",
+  "icons": [
+    {
+      "src": "/paypeople-logo.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/paypeople-logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

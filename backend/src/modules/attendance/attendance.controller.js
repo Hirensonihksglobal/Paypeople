@@ -1,4 +1,5 @@
 import { AppError } from '../../shared/errors.js';
+import { resolveTenantId } from '../../shared/tenant.js';
 import * as attendanceService from './attendance.service.js';
 import * as automationService from './attendance-automation.service.js';
 
@@ -15,7 +16,7 @@ export async function getAttendanceMatrix(req, res, next) {
       status,
       work_location,
       search,
-      organization_id: req.user?.organization_id || req.user?.organizationId,
+      organization_id: resolveTenantId(req),
       manager_employee_id: req.user?.role === 'MANAGER' ? req.user.employee_id : null,
     });
 
@@ -44,6 +45,7 @@ export async function listAttendance(req, res, next) {
     const result = await attendanceService.listAttendance({
       employee_id: targetEmployeeId,
       manager_employee_id: managerEmployeeId,
+      organization_id: resolveTenantId(req),
       start_date,
       end_date,
       status,
@@ -67,7 +69,7 @@ export async function listAttendance(req, res, next) {
 
 export async function getAttendance(req, res, next) {
   try {
-    const record = await attendanceService.getAttendanceById(req.params.id);
+    const record = await attendanceService.getAttendanceById(req.params.id, resolveTenantId(req));
 
     // Regular EMPLOYEE can only view their own record
     if (req.user?.role === 'EMPLOYEE' && record.employee_id !== req.user.employee_id) {
@@ -101,6 +103,7 @@ export async function checkIn(req, res, next) {
 
     const record = await attendanceService.checkIn({
       employee_id: employeeId,
+      organization_id: resolveTenantId(req),
       check_in_time: req.body.check_in,
       source,
       work_location: req.body.work_location || 'OFFICE',
@@ -132,6 +135,7 @@ export async function checkOut(req, res, next) {
 
     const record = await attendanceService.checkOut({
       employee_id: employeeId,
+      organization_id: resolveTenantId(req),
       check_out_time: req.body.check_out,
       work_location: req.body.work_location,
       work_location_note: req.body.work_location_note,
@@ -151,6 +155,7 @@ export async function createManualAttendance(req, res, next) {
   try {
     const record = await attendanceService.createManualAttendance({
       ...req.body,
+      organization_id: resolveTenantId(req),
       actorId: req.user.id,
     });
     return res.status(201).json({
@@ -166,6 +171,7 @@ export async function updateAttendance(req, res, next) {
   try {
     const record = await attendanceService.updateAttendance(req.params.id, {
       ...req.body,
+      organization_id: resolveTenantId(req),
       actorId: req.user.id,
       actorRole: req.user.role,
       actorEmployeeId: req.user.employee_id,
@@ -188,7 +194,7 @@ export async function getAttendanceReport(req, res, next) {
       end_date,
       work_location,
       department_id,
-      organization_id: req.user?.organization_id || req.user?.organizationId,
+      organization_id: resolveTenantId(req),
       manager_employee_id: req.user?.role === 'MANAGER' ? req.user.employee_id : null,
     });
     return res.status(200).json({
@@ -203,7 +209,7 @@ export async function getAttendanceReport(req, res, next) {
 export async function runAutoAttendance(req, res, next) {
   try {
     const log = await automationService.runAutomaticAttendance({
-      organizationId: req.user?.organization_id || req.user?.organizationId || req.body?.organization_id,
+      organizationId: resolveTenantId(req, { allowPlatformOverride: true }),
       date: req.body?.date,
       triggerType: 'MANUAL',
       actorId: req.user.id,
@@ -220,7 +226,7 @@ export async function runAutoAttendance(req, res, next) {
 export async function getAutoAttendanceLogs(req, res, next) {
   try {
     const logs = await automationService.listAutomationLogs(
-      req.user?.organization_id || req.user?.organizationId,
+      resolveTenantId(req),
       req.query?.limit
     );
     return res.status(200).json({

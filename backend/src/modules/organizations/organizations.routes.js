@@ -5,7 +5,8 @@ import { requireRole } from '../../middleware/rbac.js';
 
 const router = Router();
 
-const ADMIN_ROLES = ['SYSTEM_ADMIN', 'ORG_ADMIN', 'ADMIN'];
+const ADMIN_ROLES = ['SYSTEM_ADMIN', 'ORG_OWNER', 'ORG_ADMIN', 'ADMIN'];
+const INVITE_ROLES = ['SYSTEM_ADMIN', 'ORG_OWNER', 'ORG_ADMIN', 'HR_MANAGER', 'ADMIN'];
 const SYSTEM_ADMIN_ONLY = ['SYSTEM_ADMIN', 'ADMIN'];
 
 // Module registry is readable by any authenticated user (needed for navigation & feature awareness)
@@ -29,6 +30,11 @@ router.delete('/current/custom-fields/:fieldId', requireAuth, requireRole(...ADM
 // Module configuration for current org
 router.get('/current/modules', requireAuth, orgController.getModules);
 router.put('/current/modules/:moduleId', requireAuth, requireRole(...ADMIN_ROLES), orgController.updateModule);
+
+// Staff Invitations for current org
+router.get('/current/invitations', requireAuth, requireRole(...INVITE_ROLES), orgController.listInvitations);
+router.post('/current/invitations', requireAuth, requireRole(...INVITE_ROLES), orgController.createInvitation);
+router.delete('/current/invitations/:inviteId', requireAuth, requireRole(...INVITE_ROLES), orgController.revokeInvitation);
 
 // Organization Management (Platform System Admin)
 router.get('/', requireAuth, requireRole(...SYSTEM_ADMIN_ONLY), orgController.list);

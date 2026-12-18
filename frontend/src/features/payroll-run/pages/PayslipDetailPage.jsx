@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Download, Printer } from 'lucide-react';
+import React, { useState } from 'react';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowLeft, Download, Printer, Calculator } from 'lucide-react';
 import { api } from '../../../lib/api.js';
+import { useToast } from '../../../components/ui/ToastContext.jsx';
 import './PayslipDetailPage.scss';
 
 const inr = (n) =>
@@ -13,26 +15,27 @@ const fmtDate = (d) =>
 export default function PayslipDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [slip, setSlip] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const location = useLocation();
+  const toast = useToast();
+  const [downloading, setDownloading] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await api.get(`/payslips/${id}`);
-        if (!cancelled) setSlip(res.data.data);
-      } catch (err) {
-        if (!cancelled) setError(err.response?.data?.error?.message || 'Failed to load payslip');
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [id]);
+  const {
+    data: slip,
+    isLoading: loading,
+    error: queryError,
+    refetch,
+  } = useQuery({
+    queryKey: ['payslip', id],
+    queryFn: async ({ signal }) => {
+      const res = await api.get(`/payslips/${id}`, { signal, timeout: 30000 });
+      return res.data.data;
+    },
+    enabled: Boolean(id),
+    staleTime: 60 * 1000,
+    retry: 1,
+  });
+
+  const error = queryError?.response?.data?.error?.message || (queryError ? 'Failed to load payslip' : '');
 
   if (loading) {
     return (
@@ -44,7 +47,12 @@ export default function PayslipDetailPage() {
   if (error) {
     return (
       <div className="psd-page">
-        <p className="psd-note psd-note--error">{error}</p>
+        <p className="psd-note psd-note--error">
+          {error}{' '}
+          <button type="button" className="psd-btn psd-btn--ghost" style={{ marginLeft: '0.75rem' }} onClick={() => refetch()}>
+            Retry
+          </button>
+        </p>
       </div>
     );
   }
@@ -56,41 +64,58 @@ export default function PayslipDetailPage() {
   );
 
   const computationLabel = (line) => {
+    if (line.calculation_explanation) {
+      return line.calculation_explanation;
+    }
     if (line.computation_type === 'PERCENTAGE' && line.rate != null) {
       return `${line.rate}% × ${line.base_amount != null ? inr(line.base_amount) : 'base'}`;
     }
     if (line.computation_type === 'FIXED') return 'Fixed amount';
-    if (line.computation_type === 'FORMULA') return 'Formula';
+    if (line.computation_type === 'FORMULA') return line.formula ? `Formula: ${line.formula}` : 'Formula';
     return '—';
   };
 
   const handlePrint = () => setTimeout(() => window.print(), 150);
 
   const handlePdf = async () => {
+    setDownloading(true);
     try {
       const res = await api.get(`/payslips/${slip.id}/pdf`, { responseType: 'blob' });
       const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
       const link = document.createElement('a');
       link.href = url;
-      link.download = `payslip-${slip.employee_code}-${String(slip.period_start).slice(0, 10)}.pdf`;
+      link.download = `payslip-${slip.employee_code || slip.id}-${String(slip.period_start).slice(0, 10)}.pdf`;
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-    } catch {
-      window.alert('Failed to download the payslip PDF.');
+    } catch (err) {
+      toast.error(err.response?.data?.error?.message || 'Failed to download the payslip PDF.');
+    } finally {
+      setDownloading(false);
     }
   };
+
+  const handleBack = () => {
+    const batchId = location.state?.payrunId || slip.payrun_id;
+    if (batchId) {
+      navigate(`/payruns?batch=${batchId}`);
+    } else {
+      navigate(-1);
+    }
+  };
+
+  const calc = slip.calculation_inputs || {};
 
   return (
     <div className="psd-page">
       <div className="psd-topbar no-print">
-        <button type="button" className="psd-back" onClick={() => navigate(-1)}>
-          <ArrowLeft size={15} /> Back
+        <button type="button" className="psd-back" onClick={handleBack}>
+          <ArrowLeft size={15} /> Back to Payrun
         </button>
         <div className="psd-topbar__actions">
-          <button type="button" className="psd-btn psd-btn--ghost" onClick={handlePdf}>
-            <Download size={15} /> Download PDF
+          <button type="button" className="psd-btn psd-btn--ghost" onClick={handlePdf} disabled={downloading}>
+            <Download size={15} /> {downloading ? 'Generating...' : 'Download PDF'}
           </button>
           <button type="button" className="psd-btn psd-btn--primary" onClick={handlePrint}>
             <Printer size={15} /> Print
@@ -104,24 +129,71 @@ export default function PayslipDetailPage() {
           <p>{slip.employee_name} ({slip.employee_code})</p>
         </div>
         <div className="psd-id">
-          <label>Payrun</label>
-          <p>{slip.payrun?.name || '—'}</p>
+          <label>Department &amp; Role</label>
+          <p>{slip.department || 'General'} · {slip.designation || 'Staff'}</p>
         </div>
         <div className="psd-id">
-          <label>Structure</label>
-          <p>{slip.payrun?.structure?.name || '—'}</p>
+          <label>Contract &amp; Base Wage</label>
+          <p>{slip.contract_ref || '—'}{calc.contract_wage != null ? ` (${inr(calc.contract_wage)})` : ''}</p>
+        </div>
+        <div className="psd-id">
+          <label>Payrun &amp; Structure</label>
+          <p>{slip.payrun?.name || '—'} ({slip.payrun?.structure?.name || '—'})</p>
         </div>
         <div className="psd-id">
           <label>Period</label>
           <p>{fmtDate(slip.period_start)} → {fmtDate(slip.period_end)}</p>
         </div>
         <div className="psd-id">
-          <label>Worked Days</label>
-          <p>{slip.worked_days}</p>
-        </div>
-        <div className="psd-id">
           <label>Status</label>
           <p className={`psd-status psd-status--${slip.status?.toLowerCase()}`}>{slip.status}</p>
+        </div>
+      </div>
+
+      {/* How This Payslip Was Calculated */}
+      <div
+        className="psd-computation no-print"
+        style={{ marginBottom: '16px', padding: '18px 22px', background: '#f8fafc' }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', fontSize: '14px', fontWeight: 700, color: '#0f172a' }}>
+          <Calculator size={16} color="#2357fe" />
+          <span>How This Payslip Was Calculated</span>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '12px', fontSize: '13px' }}>
+          <div className="psd-id">
+            <label>Monthly Base Wage</label>
+            <p>{calc.contract_wage != null ? inr(calc.contract_wage) : '—'}</p>
+          </div>
+          <div className="psd-id">
+            <label>Period Calendar Days</label>
+            <p>{calc.period_days ?? slip.working_days ?? '—'} days</p>
+          </div>
+          <div className="psd-id">
+            <label>Present Days</label>
+            <p>{slip.present_days ?? slip.worked_days ?? 0} days</p>
+          </div>
+          <div className="psd-id">
+            <label>Approved Leave Days</label>
+            <p>{slip.leave_days ?? 0} days</p>
+          </div>
+          <div className="psd-id">
+            <label>Total Worked Hours</label>
+            <p>{calc.worked_hours ?? 0} hrs</p>
+          </div>
+          <div className="psd-id">
+            <label>Approved Overtime</label>
+            <p style={{ color: (calc.overtime_hours || 0) > 0 ? '#2357fe' : 'inherit' }}>
+              +{calc.overtime_hours ?? 0} hrs
+            </p>
+          </div>
+          <div className="psd-id">
+            <label>PAN Number</label>
+            <p>{slip.pan_number || 'Not Provided'}</p>
+          </div>
+          <div className="psd-id">
+            <label>Schedule</label>
+            <p>{calc.schedule_name || `${calc.weekly_hours || 40}h / week`}</p>
+          </div>
         </div>
       </div>
 

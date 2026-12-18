@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { FileText, Download, Eye, X, Building2 } from 'lucide-react';
+import { FileText, Download, Eye, X, Building2, Calculator } from 'lucide-react';
 import { api } from '../../../lib/api.js';
 import { useToast } from '../../../components/ui/ToastContext.jsx';
 import { useModules } from '../../../hooks/useModules.js';
@@ -85,13 +85,18 @@ export default function EmployeePayslipsTab({ employeeId, isSelf = false }) {
   }, [loadPayslips]);
 
   const handleViewDetails = async (ps) => {
-    if (ps.lines && ps.lines.length > 0 && ps.leave_days !== undefined) {
+    const hasFullMath =
+      ps.calculation_inputs &&
+      Array.isArray(ps.lines) &&
+      ps.lines.length > 0 &&
+      ps.lines.every((l) => l.calculation_explanation);
+    if (hasFullMath) {
       setSelectedSlip(ps);
       return;
     }
     try {
       const endpoint = isSelf ? `/me/payslips/${ps.id}` : `/payslips/${ps.id}`;
-      const res = await api.get(endpoint);
+      const res = await api.get(endpoint, { timeout: 30000 });
       setSelectedSlip(res.data?.data || ps);
     } catch {
       setSelectedSlip(ps);
@@ -329,19 +334,40 @@ export default function EmployeePayslipsTab({ employeeId, isSelf = false }) {
                 <div><span style={{ color: '#64748b' }}>Status:</span> <strong>{selectedSlip.status}</strong></div>
               </div>
 
+              {selectedSlip.calculation_inputs && (
+                <div style={{ background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: '10px', padding: '0.8rem 0.95rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.78rem', fontWeight: 700, color: '#5b21b6', marginBottom: '0.5rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    <Calculator size={14} /> How This Payslip Was Calculated
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '0.5rem 0.85rem', fontSize: '0.79rem', color: '#334155' }}>
+                    {selectedSlip.calculation_inputs.contract_wage != null && (
+                      <div><span style={{ color: '#64748b' }}>Monthly Base Wage:</span> <strong>{fmtINR(selectedSlip.calculation_inputs.contract_wage)}</strong></div>
+                    )}
+                    <div><span style={{ color: '#64748b' }}>Worked Hours:</span> <strong>{selectedSlip.calculation_inputs.worked_hours ?? 0} hrs</strong></div>
+                    <div><span style={{ color: '#64748b' }}>Approved OT Hours:</span> <strong>+{selectedSlip.calculation_inputs.overtime_hours ?? 0} hrs</strong></div>
+                    <div><span style={{ color: '#64748b' }}>Schedule:</span> <strong>{selectedSlip.calculation_inputs.schedule_name || `${selectedSlip.calculation_inputs.weekly_hours || 40}h/wk`}</strong></div>
+                  </div>
+                </div>
+              )}
+
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
                 <thead>
                   <tr style={{ borderBottom: '1px solid #e2e8f0', color: '#64748b' }}>
                     <th style={{ padding: '0.5rem', textAlign: 'left' }}>Component</th>
-                    <th style={{ padding: '0.5rem', textAlign: 'left' }}>Category</th>
+                    <th style={{ padding: '0.5rem', textAlign: 'left' }}>How Calculated</th>
                     <th style={{ padding: '0.5rem', textAlign: 'right' }}>Amount</th>
                   </tr>
                 </thead>
                 <tbody>
                   {(selectedSlip.lines || []).map((l, idx) => (
                     <tr key={`${l.code}-${idx}`} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                      <td style={{ padding: '0.5rem', fontWeight: 500, color: '#0f172a' }}>{l.name} <span style={{ color: '#94a3b8', fontSize: '0.75rem' }}>({l.code})</span></td>
-                      <td style={{ padding: '0.5rem', color: '#64748b', fontSize: '0.78rem' }}>{l.category}</td>
+                      <td style={{ padding: '0.5rem', fontWeight: 500, color: '#0f172a' }}>
+                        {l.name} <span style={{ color: '#94a3b8', fontSize: '0.75rem' }}>({l.code})</span>
+                        <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>{l.category}</div>
+                      </td>
+                      <td style={{ padding: '0.5rem', color: '#475569', fontSize: '0.78rem' }}>
+                        {l.calculation_explanation || (l.computation_type === 'PERCENTAGE' && l.rate != null ? `${l.rate}% × base` : l.computation_type || '—')}
+                      </td>
                       <td style={{ padding: '0.5rem', textAlign: 'right', fontWeight: 600, color: l.category === 'DEDUCTION' || l.amount < 0 ? '#dc2626' : '#0f172a' }}>
                         {fmtINR(l.amount)}
                       </td>

@@ -23,6 +23,7 @@ function parseDateFilters(filters) {
 export async function getSummaryKPIs(filters) {
   const { start, end, startStr, endStr } = parseDateFilters(filters);
   const departmentId = filters.department_id || null;
+  const organizationId = filters.organization_id || null;
 
   const [payrollAgg] = await prisma.$queryRaw`
     SELECT
@@ -35,6 +36,7 @@ export async function getSummaryKPIs(filters) {
     FROM payslips p
     JOIN employees e ON e.id = p.employee_id
     WHERE p.period_end >= ${start} AND p.period_start <= ${end}
+      ${organizationId ? Prisma.sql`AND e.organization_id = ${organizationId}::uuid` : Prisma.empty}
       ${departmentId ? Prisma.sql`AND e.department_id = ${departmentId}::uuid` : Prisma.empty}
   `;
 
@@ -45,6 +47,7 @@ export async function getSummaryKPIs(filters) {
     JOIN employees e ON e.id = p.employee_id
     WHERE p.period_end >= ${start} AND p.period_start <= ${end}
       AND l.code IN ('OT_PAY', 'OVERTIME', 'OT')
+      ${organizationId ? Prisma.sql`AND e.organization_id = ${organizationId}::uuid` : Prisma.empty}
       ${departmentId ? Prisma.sql`AND e.department_id = ${departmentId}::uuid` : Prisma.empty}
   `;
 
@@ -55,6 +58,7 @@ export async function getSummaryKPIs(filters) {
     JOIN employees e ON e.id = r.employee_id
     WHERE r.status = 'APPROVED'
       AND r.date_to >= ${start} AND r.date_from <= ${end}
+      ${organizationId ? Prisma.sql`AND e.organization_id = ${organizationId}::uuid` : Prisma.empty}
       ${departmentId ? Prisma.sql`AND e.department_id = ${departmentId}::uuid` : Prisma.empty}
   `;
 
@@ -65,6 +69,7 @@ export async function getSummaryKPIs(filters) {
     FROM attendance a
     JOIN employees e ON e.id = a.employee_id
     WHERE a.attendance_date >= ${start} AND a.attendance_date <= ${end}
+      ${organizationId ? Prisma.sql`AND e.organization_id = ${organizationId}::uuid` : Prisma.empty}
       ${departmentId ? Prisma.sql`AND e.department_id = ${departmentId}::uuid` : Prisma.empty}
   `;
 
@@ -92,6 +97,7 @@ export async function getSummaryKPIs(filters) {
 export async function getPayrollByDepartment(filters) {
   const { start, end, startStr, endStr } = parseDateFilters(filters);
   const departmentId = filters.department_id || null;
+  const organizationId = filters.organization_id || null;
   const sort = filters.sort || 'net';
   const order = (filters.order || 'desc').toUpperCase();
 
@@ -108,6 +114,7 @@ export async function getPayrollByDepartment(filters) {
     JOIN employees e ON e.id = p.employee_id
     JOIN departments d ON d.id = e.department_id
     WHERE p.period_end >= ${start} AND p.period_start <= ${end}
+      ${organizationId ? Prisma.sql`AND e.organization_id = ${organizationId}::uuid` : Prisma.empty}
       ${departmentId ? Prisma.sql`AND d.id = ${departmentId}::uuid` : Prisma.empty}
     GROUP BY d.id, d.name, d.code
     ORDER BY ${Prisma.raw(sort)} ${Prisma.raw(order)}
@@ -135,6 +142,7 @@ export async function getPayrollByDepartment(filters) {
 export async function getPayrollByJob(filters) {
   const { start, end, startStr, endStr } = parseDateFilters(filters);
   const departmentId = filters.department_id || null;
+  const organizationId = filters.organization_id || null;
   const sort = filters.sort || 'net';
   const order = (filters.order || 'desc').toUpperCase();
 
@@ -150,6 +158,7 @@ export async function getPayrollByJob(filters) {
     JOIN employees e ON e.id = p.employee_id
     LEFT JOIN jobs j ON j.id = e.job_id
     WHERE p.period_end >= ${start} AND p.period_start <= ${end}
+      ${organizationId ? Prisma.sql`AND e.organization_id = ${organizationId}::uuid` : Prisma.empty}
       ${departmentId ? Prisma.sql`AND e.department_id = ${departmentId}::uuid` : Prisma.empty}
     GROUP BY j.name
     ORDER BY ${Prisma.raw(sort)} ${Prisma.raw(order)}
@@ -176,6 +185,7 @@ export async function getPayrollByJob(filters) {
 export async function getPayrollMonthlyTrend(filters) {
   const { start, end, startStr, endStr } = parseDateFilters(filters);
   const departmentId = filters.department_id || null;
+  const organizationId = filters.organization_id || null;
 
   const rows = await prisma.$queryRaw`
     SELECT
@@ -189,6 +199,7 @@ export async function getPayrollMonthlyTrend(filters) {
     FROM payslips p
     JOIN employees e ON e.id = p.employee_id
     WHERE p.period_end >= ${start} AND p.period_start <= ${end}
+      ${organizationId ? Prisma.sql`AND e.organization_id = ${organizationId}::uuid` : Prisma.empty}
       ${departmentId ? Prisma.sql`AND e.department_id = ${departmentId}::uuid` : Prisma.empty}
     GROUP BY TO_CHAR(p.period_start, 'YYYY-MM')
     ORDER BY month ASC
@@ -225,6 +236,7 @@ export async function getPayrollMonthlyTrend(filters) {
 export async function getStatutoryCompliance(filters) {
   const { start, end, startStr, endStr } = parseDateFilters(filters);
   const departmentId = filters.department_id || null;
+  const organizationId = filters.organization_id || null;
 
   const rows = await prisma.$queryRaw`
     SELECT
@@ -238,6 +250,7 @@ export async function getStatutoryCompliance(filters) {
     JOIN employees e ON e.id = p.employee_id
     WHERE p.period_end >= ${start} AND p.period_start <= ${end}
       AND l.category IN ('DEDUCTION', 'ALLOWANCE', 'EMPLOYER_CONTRIB')
+      ${organizationId ? Prisma.sql`AND e.organization_id = ${organizationId}::uuid` : Prisma.empty}
       ${departmentId ? Prisma.sql`AND e.department_id = ${departmentId}::uuid` : Prisma.empty}
     GROUP BY l.code, l.name, l.category
     ORDER BY l.category ASC, total_amount DESC
@@ -263,6 +276,7 @@ export async function getStatutoryCompliance(filters) {
 export async function getEmployeePayslipSummary(filters) {
   const { start, end, startStr, endStr } = parseDateFilters(filters);
   const departmentId = filters.department_id || null;
+  const organizationId = filters.organization_id || null;
   const sort = filters.sort || 'net';
   const order = (filters.order || 'desc').toUpperCase();
 
@@ -289,6 +303,7 @@ export async function getEmployeePayslipSummary(filters) {
     LEFT JOIN departments d ON d.id = e.department_id
     LEFT JOIN jobs j ON j.id = e.job_id
     WHERE p.period_end >= ${start} AND p.period_start <= ${end}
+      ${organizationId ? Prisma.sql`AND e.organization_id = ${organizationId}::uuid` : Prisma.empty}
       ${departmentId ? Prisma.sql`AND e.department_id = ${departmentId}::uuid` : Prisma.empty}
     ORDER BY ${Prisma.raw(sort)} ${Prisma.raw(order)}
   `;
@@ -323,6 +338,7 @@ export async function getEmployeePayslipSummary(filters) {
 export async function getLeaveUtilization(filters) {
   const { start, end, startStr, endStr } = parseDateFilters(filters);
   const departmentId = filters.department_id || null;
+  const organizationId = filters.organization_id || null;
   const sort = filters.sort || 'utilization_pct';
   const order = (filters.order || 'desc').toUpperCase();
 
@@ -337,9 +353,11 @@ export async function getLeaveUtilization(filters) {
           (
             SELECT COALESCE(SUM(r.days), 0)
             FROM time_off_requests r
+            JOIN employees re ON re.id = r.employee_id
             WHERE r.type_id = t.id AND r.status = 'APPROVED'
               AND r.date_to >= ${start} AND r.date_from <= ${end}
-              ${departmentId ? Prisma.sql`AND r.employee_id IN (SELECT id FROM employees WHERE department_id = ${departmentId}::uuid)` : Prisma.empty}
+              ${organizationId ? Prisma.sql`AND re.organization_id = ${organizationId}::uuid` : Prisma.empty}
+              ${departmentId ? Prisma.sql`AND re.department_id = ${departmentId}::uuid` : Prisma.empty}
           )
         ),
         0
@@ -353,9 +371,11 @@ export async function getLeaveUtilization(filters) {
               (
                 SELECT COALESCE(SUM(r.days), 0)
                 FROM time_off_requests r
+                JOIN employees re ON re.id = r.employee_id
                 WHERE r.type_id = t.id AND r.status = 'APPROVED'
                   AND r.date_to >= ${start} AND r.date_from <= ${end}
-                  ${departmentId ? Prisma.sql`AND r.employee_id IN (SELECT id FROM employees WHERE department_id = ${departmentId}::uuid)` : Prisma.empty}
+                  ${organizationId ? Prisma.sql`AND re.organization_id = ${organizationId}::uuid` : Prisma.empty}
+                  ${departmentId ? Prisma.sql`AND re.department_id = ${departmentId}::uuid` : Prisma.empty}
               )
             ),
             0
@@ -365,9 +385,11 @@ export async function getLeaveUtilization(filters) {
       END AS utilization_pct
     FROM time_off_allocations a
     JOIN time_off_types t ON t.id = a.type_id
+    JOIN employees ae ON ae.id = a.employee_id
     WHERE a.status = 'APPROVED'
       AND a.valid_to >= ${start} AND a.valid_from <= ${end}
-      ${departmentId ? Prisma.sql`AND a.employee_id IN (SELECT id FROM employees WHERE department_id = ${departmentId}::uuid)` : Prisma.empty}
+      ${organizationId ? Prisma.sql`AND ae.organization_id = ${organizationId}::uuid` : Prisma.empty}
+      ${departmentId ? Prisma.sql`AND ae.department_id = ${departmentId}::uuid` : Prisma.empty}
     GROUP BY t.id, t.name, t.code
     ORDER BY ${Prisma.raw(sort)} ${Prisma.raw(order)} NULLS LAST
   `;
@@ -392,6 +414,7 @@ export async function getLeaveUtilization(filters) {
 export async function getAttendanceExceptions(filters) {
   const { start, end, startStr, endStr } = parseDateFilters(filters);
   const departmentId = filters.department_id || null;
+  const organizationId = filters.organization_id || null;
   const sort = filters.sort || 'late_days';
   const order = (filters.order || 'desc').toUpperCase();
 
@@ -409,6 +432,7 @@ export async function getAttendanceExceptions(filters) {
     LEFT JOIN departments d ON d.id = e.department_id
     WHERE a.attendance_date >= ${start} AND a.attendance_date <= ${end}
       AND (a.status IN ('LATE', 'MISSING_CHECKOUT', 'MANUAL_EDIT') OR a.overtime_hours > 0)
+      ${organizationId ? Prisma.sql`AND e.organization_id = ${organizationId}::uuid` : Prisma.empty}
       ${departmentId ? Prisma.sql`AND e.department_id = ${departmentId}::uuid` : Prisma.empty}
     GROUP BY e.id, e.first_name, e.last_name, e.employee_code, d.name
     ORDER BY ${Prisma.raw(sort)} ${Prisma.raw(order)}

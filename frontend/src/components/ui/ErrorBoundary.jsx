@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, RefreshCw, Home, LogIn } from 'lucide-react';
+import { navigateClient, setSessionExpiredFlag } from '../../lib/navigation.js';
 import './ErrorBoundary.scss';
 
 export class ErrorBoundary extends React.Component {
@@ -22,11 +23,14 @@ export class ErrorBoundary extends React.Component {
   };
 
   handleGoLogin = () => {
-    window.location.href = '/login?session_expired=1';
+    setSessionExpiredFlag();
+    this.setState({ hasError: false, error: null, errorInfo: null });
+    navigateClient('/session-expired', { replace: true, state: { sessionExpired: true } });
   };
 
   handleGoDashboard = () => {
-    window.location.href = '/dashboard';
+    this.setState({ hasError: false, error: null, errorInfo: null });
+    navigateClient('/dashboard', { replace: true });
   };
 
   render() {

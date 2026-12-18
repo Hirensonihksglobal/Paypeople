@@ -84,7 +84,7 @@ function EmployeeSelfServiceDashboard({ user }) {
   const loadSelfServiceData = useCallback(async () => {
     setLoading(true);
     try {
-      const todayISO = new Date().toISOString().slice(0, 10);
+      const todayISO = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
       const allocParams = user?.employee_id ? { employee_id: user.employee_id } : {};
       const reqParams = user?.employee_id ? { employee_id: user.employee_id } : {};
 
@@ -256,10 +256,10 @@ function EmployeeSelfServiceDashboard({ user }) {
             </div>
             <span style={{ fontSize: '1rem', fontWeight: 700 }}>
               {attendanceToday?.check_in
-                ? `In: ${new Date(attendanceToday.check_in).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`
+                ? !attendanceToday?.check_out
+                  ? `In: ${new Date(attendanceToday.active_session_check_in || attendanceToday.check_in).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}${attendanceToday.session_count > 1 ? ` (Session ${attendanceToday.session_count})` : ''}`
+                  : `In: ${new Date(attendanceToday.check_in).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })} · Out: ${new Date(attendanceToday.check_out).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}${attendanceToday.worked_hours != null ? ` (${Number(attendanceToday.worked_hours).toFixed(2)}h)` : ''}`
                 : 'Not Checked In'}
-              {attendanceToday?.check_out &&
-                ` · Out: ${new Date(attendanceToday.check_out).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`}
             </span>
           </div>
 
@@ -306,18 +306,41 @@ function EmployeeSelfServiceDashboard({ user }) {
               <span>{actionLoading ? 'Saving...' : 'Check Out'}</span>
             </button>
           ) : (
-            <span
-              style={{
-                background: 'rgba(16, 185, 129, 0.2)',
-                color: '#6ee7b7',
-                padding: '0.4rem 0.8rem',
-                borderRadius: '6px',
-                fontSize: '0.8rem',
-                fontWeight: 600,
-              }}
-            >
-              Completed ✓
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <span
+                style={{
+                  background: 'rgba(16, 185, 129, 0.2)',
+                  color: '#6ee7b7',
+                  padding: '0.4rem 0.75rem',
+                  borderRadius: '6px',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                }}
+              >
+                Checked Out ✓
+              </span>
+              <button
+                onClick={handleCheckIn}
+                disabled={actionLoading}
+                style={{
+                  background: '#10b981',
+                  color: '#fff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '0.5rem 0.9rem',
+                  fontWeight: 600,
+                  fontSize: '0.82rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                }}
+                title="Rejoin and start another session today"
+              >
+                <LogIn size={14} />
+                <span>{actionLoading ? 'Saving...' : 'Check In Again'}</span>
+              </button>
+            </div>
           )}
         </div>
       </div>

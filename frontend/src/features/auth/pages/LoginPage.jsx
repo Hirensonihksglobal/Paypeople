@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
+import React, { useState, useMemo } from 'react';
+import { useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import { setCredentials } from '../../../store/slices/authSlice.js';
 import { api } from '../../../lib/api.js';
+import { consumeReturnPath, consumeSessionExpiredFlag } from '../../../lib/navigation.js';
 import { z } from 'zod';
 import { ShieldCheck, Users, DollarSign, FileText, User } from 'lucide-react';
 import logo from '../../../assets/paypeople-logo.png';
@@ -37,15 +38,29 @@ function EyeIcon({ open }) {
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
-export default function LoginPage() {
+export default function LoginPage({ defaultSessionExpired = false }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const dispatch = useDispatch();
 
-  const isSessionExpired = searchParams.get('session_expired') === '1';
-  const returnTo = searchParams.get('return_to');
-  const targetDestination = returnTo || location.state?.from?.pathname || '/dashboard';
+  const isSessionExpired = useMemo(
+    () =>
+      defaultSessionExpired ||
+      Boolean(location.state?.sessionExpired) ||
+      consumeSessionExpiredFlag() ||
+      searchParams.get('session_expired') === '1',
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [defaultSessionExpired, location.pathname]
+  );
+
+  const fallbackDest =
+    location.state?.fromPath ||
+    (location.state?.from?.pathname
+      ? location.state.from.pathname + (location.state.from.search || '')
+      : null) ||
+    searchParams.get('return_to') ||
+    '/dashboard';
 
   const [fields, setFields] = useState({ email: '', password: '' });
   const [errors, setErrors] = useState({});
@@ -84,7 +99,8 @@ export default function LoginPage() {
         password: fields.password,
       });
       dispatch(setCredentials(data.data));
-      navigate(targetDestination, { replace: true });
+      const destination = consumeReturnPath(fallbackDest);
+      navigate(destination, { replace: true });
     } catch (err) {
       if (!navigator.onLine || err.isOffline) {
         setServerError('You are currently offline. Please check your internet connection.');
@@ -220,10 +236,13 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <div className="login-form__footer">
-            <a href="#" id="forgot-password-link" className="login-form__link">
+          <div className="login-form__footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <Link to="/forgot-password" id="forgot-password-link" className="login-form__link">
               Forgot your password?
-            </a>
+            </Link>
+            <Link to="/register" id="register-org-link" className="login-form__link">
+              Register your organisation
+            </Link>
           </div>
 
           {/* Quick Demo Sign In - All 5 Roles */}

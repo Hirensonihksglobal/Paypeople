@@ -1,7 +1,9 @@
+import crypto from 'node:crypto';
 import { prisma } from '../../shared/prisma.js';
 import { AppError } from '../../shared/errors.js';
 import { MODULE_REGISTRY, validateModuleDependencies } from './modules.registry.js';
 import { invalidateOrgModuleCache } from '../../middleware/module-guard.js';
+import { delCache } from '../../shared/redis.js';
 
 export async function listOrganizations() {
   return prisma.organization.findMany({
@@ -11,6 +13,7 @@ export async function listOrganizations() {
           users: true,
           employees: true,
           departments: true,
+          payruns: true,
         },
       },
       modules: {
@@ -142,20 +145,121 @@ export async function updateOrganization(id, data) {
     where: { id },
     data: {
       name: data.name !== undefined ? data.name : undefined,
+      legalName: data.legalName !== undefined ? data.legalName : (data.legal_name !== undefined ? data.legal_name : undefined),
       code: data.code !== undefined ? data.code : undefined,
       slug: data.slug !== undefined ? data.slug : undefined,
+      email: data.email !== undefined ? data.email : undefined,
+      phone: data.phone !== undefined ? data.phone : undefined,
+      website: data.website !== undefined ? data.website : undefined,
+      registeredAddress: data.registeredAddress !== undefined ? data.registeredAddress : (data.registered_address !== undefined ? data.registered_address : undefined),
+      officeAddress: data.officeAddress !== undefined ? data.officeAddress : (data.office_address !== undefined ? data.office_address : undefined),
+      gstin: data.gstin !== undefined ? data.gstin : undefined,
+      panNumber: data.panNumber !== undefined ? data.panNumber : (data.pan_number !== undefined ? data.pan_number : undefined),
+      tanNumber: data.tanNumber !== undefined ? data.tanNumber : (data.tan_number !== undefined ? data.tan_number : undefined),
+      cinNumber: data.cinNumber !== undefined ? data.cinNumber : (data.cin_number !== undefined ? data.cin_number : undefined),
+      bankName: data.bankName !== undefined ? data.bankName : (data.bank_name !== undefined ? data.bank_name : undefined),
+      bankAccountNumber: data.bankAccountNumber !== undefined ? data.bankAccountNumber : (data.bank_account_number !== undefined ? data.bank_account_number : undefined),
+      bankIfscCode: data.bankIfscCode !== undefined ? data.bankIfscCode : (data.bank_ifsc_code !== undefined ? data.bank_ifsc_code : undefined),
+      bankBranch: data.bankBranch !== undefined ? data.bankBranch : (data.bank_branch !== undefined ? data.bank_branch : undefined),
       currency: data.currency !== undefined ? data.currency : undefined,
       timezone: data.timezone !== undefined ? data.timezone : undefined,
       dateFormat: data.dateFormat !== undefined ? data.dateFormat : undefined,
       timeFormat: data.timeFormat !== undefined ? data.timeFormat : undefined,
-      weekStartDay: data.weekStartDay !== undefined ? data.weekStartDay : undefined,
-      logoUrl: data.logoUrl !== undefined ? data.logoUrl : undefined,
+      weekStartDay: data.weekStartDay !== undefined ? Number(data.weekStartDay) : undefined,
+      financialYearStartMonth: data.financialYearStartMonth !== undefined ? Number(data.financialYearStartMonth) : (data.financial_year_start_month !== undefined ? Number(data.financial_year_start_month) : undefined),
+      workingDays: data.workingDays !== undefined ? data.workingDays : (data.working_days !== undefined ? data.working_days : undefined),
+      weeklyOffDays: data.weeklyOffDays !== undefined ? data.weeklyOffDays : (data.weekly_off_days !== undefined ? data.weekly_off_days : undefined),
+      logoUrl: data.logoUrl !== undefined ? data.logoUrl : (data.logo_url !== undefined ? data.logo_url : undefined),
       isActive: data.isActive !== undefined ? data.isActive : undefined,
+      subscriptionPlan: data.subscriptionPlan !== undefined ? data.subscriptionPlan : (data.subscription_plan !== undefined ? data.subscription_plan : undefined),
+      subscriptionStatus: data.subscriptionStatus !== undefined ? data.subscriptionStatus : (data.subscription_status !== undefined ? data.subscription_status : undefined),
+      maxEmployees: data.maxEmployees !== undefined ? Number(data.maxEmployees) : (data.max_employees !== undefined ? Number(data.max_employees) : undefined),
     },
   });
 
   invalidateOrgModuleCache(id);
+  await delCache(`org:active:${id}`);
   return updated;
+}
+
+export async function listOrgInvitations(orgId) {
+  const rows = await prisma.organizationInvitation.findMany({
+    where: { organizationId: orgId },
+    include: {
+      inviter: { select: { id: true, fullName: true, email: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 50,
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    email: r.email,
+    full_name: r.fullName,
+    role: r.role,
+    status: r.status === 'PENDING' && r.expiresAt < new Date() ? 'EXPIRED' : r.status,
+    invited_by: r.inviter ? { id: r.inviter.id, full_name: r.inviter.fullName } : null,
+    expires_at: r.expiresAt,
+    accepted_at: r.acceptedAt,
+    created_at: r.createdAt,
+  }));
+}
+
+export async function createOrgInvitation(orgId, { email, full_name, role }, actorId) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!normalizedEmail) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Email is required');
+  }
+  if (role === 'SYSTEM_ADMIN' || role === 'ADMIN') {
+    throw new AppError(403, 'FORBIDDEN', 'Cannot invite a platform administrator role.');
+  }
+
+  // Revoke previous pending invites for the same email in this org
+  await prisma.organizationInvitation.updateMany({
+    where: { organizationId: orgId, email: normalizedEmail, status: 'PENDING' },
+    data: { status: 'REVOKED' },
+  });
+
+  const rawToken = crypto.randomBytes(24).toString('hex');
+  const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+  const invite = await prisma.organizationInvitation.create({
+    data: {
+      organizationId: orgId,
+      email: normalizedEmail,
+      fullName: full_name?.trim() || null,
+      role: role || 'EMPLOYEE',
+      tokenHash,
+      status: 'PENDING',
+      invitedBy: actorId || null,
+      expiresAt,
+    },
+  });
+
+  return {
+    id: invite.id,
+    email: invite.email,
+    full_name: invite.fullName,
+    role: invite.role,
+    status: invite.status,
+    expires_at: invite.expiresAt,
+    invite_token: rawToken,
+    invite_path: `/accept-invite?token=${rawToken}`,
+  };
+}
+
+export async function revokeOrgInvitation(orgId, inviteId) {
+  const invite = await prisma.organizationInvitation.findFirst({
+    where: { id: inviteId, organizationId: orgId },
+  });
+  if (!invite) {
+    throw new AppError(404, 'NOT_FOUND', 'Invitation not found');
+  }
+  await prisma.organizationInvitation.update({
+    where: { id: invite.id },
+    data: { status: 'REVOKED' },
+  });
+  return { revoked: true };
 }
 
 export async function updateModuleConfig(orgId, moduleId, updates, actorRole) {
@@ -175,12 +279,16 @@ export async function updateModuleConfig(orgId, moduleId, updates, actorRole) {
     );
   }
 
-  // If enabling, check dependencies
+  // If enabling, check dependencies (respecting defaultEnabled/core modules without explicit rows)
   if (updates.isEnabled === true) {
     const allOrgModules = await prisma.organizationModule.findMany({
       where: { organizationId: orgId },
     });
-    const enabledIds = allOrgModules.filter((m) => m.isEnabled).map((m) => m.moduleId);
+    const byId = new Map(allOrgModules.map((m) => [m.moduleId, m]));
+    const enabledIds = MODULE_REGISTRY.filter((reg) => {
+      const saved = byId.get(reg.id);
+      return saved ? saved.isEnabled : Boolean(reg.isCore || reg.defaultEnabled);
+    }).map((reg) => reg.id);
     if (!enabledIds.includes(moduleId)) {
       enabledIds.push(moduleId);
     }

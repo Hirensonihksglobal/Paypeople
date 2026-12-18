@@ -16,8 +16,11 @@ const toPublicUser = (user) => ({
   updated_at: user.updatedAt,
 });
 
-export async function listUsers({ role, is_active, search, page = 1, limit = 20 } = {}) {
+export async function listUsers({ role, is_active, search, page = 1, limit = 20, actorOrgId = null } = {}) {
   const where = {};
+  if (actorOrgId) {
+    where.organizationId = actorOrgId;
+  }
 
   if (role && role !== 'ALL' && role !== 'all') {
     where.role = role;
@@ -58,10 +61,11 @@ export async function listUsers({ role, is_active, search, page = 1, limit = 20 
     }),
     prisma.user.groupBy({
       by: ['role'],
+      ...(actorOrgId ? { where: { organizationId: actorOrgId } } : {}),
       _count: { role: true },
     }),
-    prisma.user.count({ where: { isActive: true } }),
-    prisma.user.count(),
+    prisma.user.count({ where: { isActive: true, ...(actorOrgId ? { organizationId: actorOrgId } : {}) } }),
+    prisma.user.count({ ...(actorOrgId ? { where: { organizationId: actorOrgId } } : {}) }),
   ]);
 
   const roleCounts = {};
@@ -92,7 +96,10 @@ export async function listUsers({ role, is_active, search, page = 1, limit = 20 
   };
 }
 
-export async function createUser({ email, password, full_name, role, employee_id }, actorId) {
+export async function createUser({ email, password, full_name, role, employee_id }, actorId, actorOrgId = null) {
+  if (actorOrgId && role === 'ADMIN') {
+    throw new AppError(403, 'FORBIDDEN', 'Organisation admins cannot assign platform ADMIN role');
+  }
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing) {
     throw new AppError(409, 'DUPLICATE', 'Email already in use');
@@ -102,7 +109,7 @@ export async function createUser({ email, password, full_name, role, employee_id
 
   if (targetEmployeeId) {
     const employee = await prisma.employee.findUnique({ where: { id: targetEmployeeId } });
-    if (!employee) {
+    if (!employee || (actorOrgId && employee.organizationId !== actorOrgId)) {
       throw new AppError(404, 'NOT_FOUND', 'Employee not found');
     }
     const alreadyLinked = await prisma.user.findUnique({ where: { employeeId: targetEmployeeId } });
@@ -110,20 +117,33 @@ export async function createUser({ email, password, full_name, role, employee_id
       throw new AppError(409, 'DUPLICATE', 'Employee is already linked to another user');
     }
   } else if (role === 'EMPLOYEE') {
-    // Check if an employee exists with this email
-    let emp = await prisma.employee.findUnique({ where: { email } });
+    // Check if an employee exists with this email in the same organisation
+    let emp = await prisma.employee.findFirst({
+      where: {
+        email,
+        ...(actorOrgId ? { organizationId: actorOrgId } : {}),
+      },
+    });
     if (!emp) {
       const nameParts = (full_name || 'Employee').trim().split(/\s+/);
       const firstName = nameParts[0] || 'Employee';
       const lastName = nameParts.slice(1).join(' ') || 'User';
-      const count = await prisma.employee.count();
+      const count = await prisma.employee.count({
+        where: actorOrgId ? { organizationId: actorOrgId } : {},
+      });
       let code = `EMP-${String(count + 1).padStart(3, '0')}`;
-      const existsCode = await prisma.employee.findUnique({ where: { employeeCode: code } });
+      const existsCode = await prisma.employee.findFirst({
+        where: {
+          employeeCode: code,
+          ...(actorOrgId ? { organizationId: actorOrgId } : {}),
+        },
+      });
       if (existsCode) {
         code = `EMP-${Date.now().toString().slice(-4)}`;
       }
       emp = await prisma.employee.create({
         data: {
+          ...(actorOrgId ? { organizationId: actorOrgId } : {}),
           employeeCode: code,
           firstName,
           lastName,
@@ -145,8 +165,25 @@ export async function createUser({ email, password, full_name, role, employee_id
       fullName: full_name,
       role,
       employeeId: targetEmployeeId,
+      ...(actorOrgId ? { organizationId: actorOrgId } : {}),
     },
   });
+
+  if (actorOrgId || user.organizationId) {
+    const resolvedOrgId = actorOrgId || user.organizationId;
+    await prisma.userOrganization.upsert({
+      where: { userId_organizationId: { userId: user.id, organizationId: resolvedOrgId } },
+      update: { role, employeeId: targetEmployeeId, isActive: true },
+      create: {
+        userId: user.id,
+        organizationId: resolvedOrgId,
+        role,
+        employeeId: targetEmployeeId,
+        isDefault: true,
+        isActive: true,
+      },
+    });
+  }
 
   // Never log credentials - role/email/name context only.
   await writeAudit(prisma, {
@@ -165,10 +202,16 @@ export async function createUser({ email, password, full_name, role, employee_id
   return toPublicUser(user);
 }
 
-export async function updateUser(id, { full_name, role, is_active, employee_id }, actorId) {
+export async function updateUser(id, { full_name, role, is_active, employee_id }, actorId, actorOrgId = null) {
   const user = await prisma.user.findUnique({ where: { id } });
   if (!user) {
     throw new AppError(404, 'NOT_FOUND', 'User not found');
+  }
+  if (actorOrgId && user.organizationId !== actorOrgId) {
+    throw new AppError(403, 'FORBIDDEN', 'You can only manage users within your own organisation');
+  }
+  if (actorOrgId && role === 'ADMIN') {
+    throw new AppError(403, 'FORBIDDEN', 'Organisation admins cannot assign platform ADMIN role');
   }
 
   const data = {};
@@ -179,7 +222,7 @@ export async function updateUser(id, { full_name, role, is_active, employee_id }
   if (employee_id !== undefined) {
     if (employee_id !== null) {
       const employee = await prisma.employee.findUnique({ where: { id: employee_id } });
-      if (!employee) {
+      if (!employee || (actorOrgId && employee.organizationId !== actorOrgId)) {
         throw new AppError(404, 'NOT_FOUND', 'Employee not found');
       }
       const alreadyLinked = await prisma.user.findFirst({
@@ -196,6 +239,18 @@ export async function updateUser(id, { full_name, role, is_active, employee_id }
     where: { id },
     data,
   });
+
+  const membershipOrgId = actorOrgId || updated.organizationId;
+  if (membershipOrgId) {
+    await prisma.userOrganization.updateMany({
+      where: { userId: id, organizationId: membershipOrgId },
+      data: {
+        ...(role !== undefined ? { role } : {}),
+        ...(is_active !== undefined ? { isActive: is_active } : {}),
+        ...(employee_id !== undefined ? { employeeId: employee_id } : {}),
+      },
+    });
+  }
 
   await writeAudit(prisma, {
     actorId,
@@ -214,10 +269,13 @@ export async function updateUser(id, { full_name, role, is_active, employee_id }
   return toPublicUser(updated);
 }
 
-export async function resetPassword(id, newPassword, actorId) {
+export async function resetPassword(id, newPassword, actorId, actorOrgId = null) {
   const user = await prisma.user.findUnique({ where: { id } });
   if (!user) {
     throw new AppError(404, 'NOT_FOUND', 'User not found');
+  }
+  if (actorOrgId && user.organizationId !== actorOrgId) {
+    throw new AppError(403, 'FORBIDDEN', 'You can only manage users within your own organisation');
   }
 
   const passwordHash = await bcrypt.hash(newPassword, 12);

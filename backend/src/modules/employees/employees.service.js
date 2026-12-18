@@ -155,6 +155,7 @@ const formatEmployee = (emp) => {
 };
 
 export async function listEmployees({
+  organization_id,
   department_id,
   job_id,
   status,
@@ -164,6 +165,9 @@ export async function listEmployees({
   limit = 20,
 } = {}) {
   const where = {};
+  if (organization_id) {
+    where.organizationId = organization_id;
+  }
 
   if (department_id && department_id !== 'ALL' && department_id !== 'all') {
     where.departmentId = department_id;
@@ -220,9 +224,10 @@ export async function listEmployees({
     }),
     prisma.employee.groupBy({
       by: ['status'],
+      ...(organization_id ? { where: { organizationId: organization_id } } : {}),
       _count: { status: true },
     }),
-    prisma.employee.count(),
+    prisma.employee.count(organization_id ? { where: { organizationId: organization_id } } : undefined),
   ]);
 
   const statusCounts = {
@@ -253,9 +258,9 @@ export async function listEmployees({
   };
 }
 
-export async function getEmployeeById(id) {
-  const employee = await prisma.employee.findUnique({
-    where: { id },
+export async function getEmployeeById(id, organizationId = null) {
+  const employee = await prisma.employee.findFirst({
+    where: { id, ...(organizationId ? { organizationId } : {}) },
     include: {
       department: { select: { id: true, name: true, code: true } },
       job: { select: { id: true, name: true } },
@@ -295,15 +300,16 @@ export async function getEmployeeById(id) {
 }
 
 export async function createEmployee(data, actorId) {
-  const existingCode = await prisma.employee.findUnique({
-    where: { employeeCode: data.employee_code },
+  const orgId = data.organization_id || null;
+  const existingCode = await prisma.employee.findFirst({
+    where: { employeeCode: data.employee_code, ...(orgId ? { organizationId: orgId } : {}) },
   });
   if (existingCode) {
     throw new AppError(409, 'DUPLICATE', 'Employee code already exists');
   }
 
-  const existingEmail = await prisma.employee.findUnique({
-    where: { email: data.email },
+  const existingEmail = await prisma.employee.findFirst({
+    where: { email: data.email, ...(orgId ? { organizationId: orgId } : {}) },
   });
   if (existingEmail) {
     throw new AppError(409, 'DUPLICATE', 'Email already in use');
@@ -311,17 +317,23 @@ export async function createEmployee(data, actorId) {
 
   if (data.department_id) {
     const dept = await prisma.department.findUnique({ where: { id: data.department_id } });
-    if (!dept) throw new AppError(404, 'NOT_FOUND', 'Department not found');
+    if (!dept || (orgId && dept.organizationId && dept.organizationId !== orgId)) {
+      throw new AppError(404, 'NOT_FOUND', 'Department not found');
+    }
   }
 
   if (data.job_id) {
     const job = await prisma.job.findUnique({ where: { id: data.job_id } });
-    if (!job) throw new AppError(404, 'NOT_FOUND', 'Job position not found');
+    if (!job || (orgId && job.organizationId && job.organizationId !== orgId)) {
+      throw new AppError(404, 'NOT_FOUND', 'Job position not found');
+    }
   }
 
   if (data.manager_id) {
     const mgr = await prisma.employee.findUnique({ where: { id: data.manager_id } });
-    if (!mgr) throw new AppError(404, 'NOT_FOUND', 'Manager employee not found');
+    if (!mgr || (orgId && mgr.organizationId !== orgId)) {
+      throw new AppError(404, 'NOT_FOUND', 'Manager employee not found');
+    }
   }
 
   const employee = await prisma.employee.create({
@@ -368,20 +380,38 @@ export async function createEmployee(data, actorId) {
     const targetRole = data.role || 'EMPLOYEE';
 
     if (!existingUser) {
-      await prisma.user.create({
+      const createdEmpUser = await prisma.user.create({
         data: {
           email: employee.email,
           fullName: `${employee.firstName} ${employee.lastName}`.trim(),
           role: targetRole,
           passwordHash,
           employeeId: employee.id,
+          organizationId: employee.organizationId || undefined,
           isActive: true,
         },
       });
+      if (employee.organizationId) {
+        await prisma.userOrganization.upsert({
+          where: { userId_organizationId: { userId: createdEmpUser.id, organizationId: employee.organizationId } },
+          update: { role: targetRole, employeeId: employee.id, isActive: true },
+          create: {
+            userId: createdEmpUser.id,
+            organizationId: employee.organizationId,
+            role: targetRole,
+            employeeId: employee.id,
+            isDefault: true,
+            isActive: true,
+          },
+        });
+      }
     } else {
       const userUpdate = {};
       if (!existingUser.employeeId) {
         userUpdate.employeeId = employee.id;
+      }
+      if (!existingUser.organizationId && employee.organizationId) {
+        userUpdate.organizationId = employee.organizationId;
       }
       if (data.role) {
         userUpdate.role = data.role;
@@ -395,6 +425,20 @@ export async function createEmployee(data, actorId) {
           data: userUpdate,
         });
       }
+      if (employee.organizationId) {
+        await prisma.userOrganization.upsert({
+          where: { userId_organizationId: { userId: existingUser.id, organizationId: employee.organizationId } },
+          update: { role: targetRole, employeeId: employee.id, isActive: true },
+          create: {
+            userId: existingUser.id,
+            organizationId: employee.organizationId,
+            role: targetRole,
+            employeeId: employee.id,
+            isDefault: false,
+            isActive: true,
+          },
+        });
+      }
     }
   }
 
@@ -405,7 +449,11 @@ export async function createEmployee(data, actorId) {
     const validTo = new Date(Date.UTC(currentYear, 11, 31, 23, 59, 59));
 
     const activeTypes = await prisma.timeOffType.findMany({
-      where: { isActive: true, requiresAllocation: true },
+      where: {
+        isActive: true,
+        requiresAllocation: true,
+        ...(employee.organizationId ? { organizationId: employee.organizationId } : {}),
+      },
     });
 
     const customAllocations = data.initial_leaves || data.allocations || {};
@@ -430,6 +478,7 @@ export async function createEmployee(data, actorId) {
       if (days > 0) {
         await prisma.timeOffAllocation.create({
           data: {
+            organizationId: employee.organizationId || null,
             employeeId: employee.id,
             typeId: type.id,
             validFrom,
@@ -462,15 +511,19 @@ export async function createEmployee(data, actorId) {
   return formatEmployee(employee);
 }
 
-export async function updateEmployee(id, data, actorId) {
-  const employee = await prisma.employee.findUnique({ where: { id } });
+export async function updateEmployee(id, data, actorId, organizationId = null) {
+  const employee = await prisma.employee.findFirst({
+    where: { id, ...(organizationId ? { organizationId } : {}) },
+  });
   if (!employee) {
     throw new AppError(404, 'NOT_FOUND', 'Employee not found');
   }
 
   if (data.email && data.email !== employee.email) {
-    const existingEmail = await prisma.employee.findUnique({ where: { email: data.email } });
-    if (existingEmail) throw new AppError(409, 'DUPLICATE', 'Email already in use');
+    const existingEmail = await prisma.employee.findFirst({
+      where: { email: data.email, ...(employee.organizationId ? { organizationId: employee.organizationId } : {}) },
+    });
+    if (existingEmail && existingEmail.id !== id) throw new AppError(409, 'DUPLICATE', 'Email already in use');
   }
 
   await assertReferencesExist({ ...data, self_id: id });
@@ -548,8 +601,10 @@ export async function updateEmployee(id, data, actorId) {
   return formatEmployee(updated);
 }
 
-export async function updateEmployeeStatus(id, { status, termination_date }, actorId) {
-  const employee = await prisma.employee.findUnique({ where: { id } });
+export async function updateEmployeeStatus(id, { status, termination_date }, actorId, organizationId = null) {
+  const employee = await prisma.employee.findFirst({
+    where: { id, ...(organizationId ? { organizationId } : {}) },
+  });
   if (!employee) {
     throw new AppError(404, 'NOT_FOUND', 'Employee not found');
   }
@@ -587,8 +642,9 @@ export async function updateEmployeeStatus(id, { status, termination_date }, act
   return formatEmployee(updated);
 }
 
-export async function listDepartments() {
+export async function listDepartments(organizationId = null) {
   const departments = await prisma.department.findMany({
+    where: organizationId ? { organizationId } : undefined,
     orderBy: { name: 'asc' },
     include: {
       managerEmployee: {
@@ -612,8 +668,9 @@ export async function listDepartments() {
   }));
 }
 
-export async function listJobs() {
+export async function listJobs(organizationId = null) {
   const jobs = await prisma.job.findMany({
+    where: organizationId ? { organizationId } : undefined,
     orderBy: { name: 'asc' },
   });
 
@@ -677,9 +734,9 @@ export async function getEmployeeHierarchy({ organization_id, include_terminated
   };
 }
 
-export async function deleteEmployee(id, actorId) {
-  const employee = await prisma.employee.findUnique({
-    where: { id },
+export async function deleteEmployee(id, actorId, organizationId = null) {
+  const employee = await prisma.employee.findFirst({
+    where: { id, ...(organizationId ? { organizationId } : {}) },
     include: {
       user: true,
       department: { select: { id: true, name: true } },

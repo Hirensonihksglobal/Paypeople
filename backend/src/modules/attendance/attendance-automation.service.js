@@ -163,6 +163,7 @@ export async function runAutomaticAttendance({
         const startMins = dayLine?.startMinutes ?? 540;
         await tx.attendance.create({
           data: {
+            organizationId: orgId,
             employeeId: emp.id,
             attendanceDate: targetDate,
             checkIn: buildIstDateTime(targetDate, startMins),
@@ -187,6 +188,7 @@ export async function runAutomaticAttendance({
 
       await tx.attendance.create({
         data: {
+          organizationId: orgId,
           employeeId: emp.id,
           attendanceDate: targetDate,
           checkIn: buildIstDateTime(targetDate, startMins),

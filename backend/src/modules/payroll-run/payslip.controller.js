@@ -1,6 +1,7 @@
 import * as service from './payslip.service.js';
 import { renderPayslipPdf } from './payslip-pdf.service.js';
 import { assertHrmsFeatureEnabled } from '../organizations/hrms-settings.service.js';
+import { resolveTenantId } from '../../shared/tenant.js';
 
 function buildPdfFilename(payslip) {
   const code = payslip.employee_code || payslip.id;
@@ -13,7 +14,8 @@ function buildPdfFilename(payslip) {
 
 export async function list(req, res, next) {
   try {
-    const payslips = await service.listPayslips(req.validatedQuery ?? req.query);
+    const organization_id = resolveTenantId(req);
+    const payslips = await service.listPayslips({ ...(req.validatedQuery ?? req.query), organization_id });
     res.json({ success: true, data: payslips });
   } catch (err) {
     next(err);
@@ -22,7 +24,8 @@ export async function list(req, res, next) {
 
 export async function get(req, res, next) {
   try {
-    const payslip = await service.getPayslip(req.params.id);
+    const organization_id = resolveTenantId(req);
+    const payslip = await service.getPayslip(req.params.id, organization_id);
     res.json({ success: true, data: payslip });
   } catch (err) {
     next(err);
@@ -49,7 +52,8 @@ export async function getMine(req, res, next) {
 
 export async function pdf(req, res, next) {
   try {
-    const payslip = await service.getPayslip(req.params.id);
+    const organization_id = resolveTenantId(req);
+    const payslip = await service.getPayslip(req.params.id, organization_id);
     const buffer = await renderPayslipPdf(payslip);
     const filename = buildPdfFilename(payslip);
 

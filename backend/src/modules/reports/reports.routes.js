@@ -5,7 +5,7 @@ import { validateQuery } from '../../middleware/validate.js';
 import { dashboardQuerySchema } from './reports.schema.js';
 import * as controller from './reports.controller.js';
 
-const REPORT_ROLES = ['HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ADMIN', 'ORG_ADMIN', 'SYSTEM_ADMIN', 'MANAGER'];
+const REPORT_ROLES = ['HR_MANAGER', 'HR_PAYROLL_USER', 'HR_PAYROLL_MANAGER', 'ACCOUNTANT', 'ADMIN', 'ORG_OWNER', 'ORG_ADMIN', 'SYSTEM_ADMIN', 'MANAGER'];
 
 const router = Router();
 

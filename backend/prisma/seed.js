@@ -308,9 +308,9 @@ async function main() {
   const deptMap = {};
   for (const d of departmentsData) {
     const dept = await prisma.department.upsert({
-      where: { code: d.code },
+      where: { organizationId_code: { organizationId: defaultOrg.id, code: d.code } },
       update: { name: d.name },
-      create: d,
+      create: { ...d, organizationId: defaultOrg.id },
     });
     deptMap[d.code] = dept.id;
   }
@@ -319,20 +319,21 @@ async function main() {
   const jobMap = {};
   for (const j of jobsData) {
     const job = await prisma.job.upsert({
-      where: { name: j.name },
+      where: { organizationId_name: { organizationId: defaultOrg.id, name: j.name } },
       update: {},
-      create: j,
+      create: { ...j, organizationId: defaultOrg.id },
     });
     jobMap[j.name] = job.id;
   }
 
   console.log('Seeding standard working schedule...');
-  let schedule = await prisma.workingSchedule.findUnique({
-    where: { name: 'Standard 40h' },
+  let schedule = await prisma.workingSchedule.findFirst({
+    where: { organizationId: defaultOrg.id, name: 'Standard 40h' },
   });
   if (!schedule) {
     schedule = await prisma.workingSchedule.create({
       data: {
+        organizationId: defaultOrg.id,
         name: 'Standard 40h',
         scheduleType: 'FULL_TIME',
         weeklyHours: 40,
@@ -444,13 +445,15 @@ async function main() {
   const structMap = {};
   for (const sData of salaryStructuresData) {
     const { rules, ...sMeta } = sData;
-    let struct = await prisma.salaryStructure.findUnique({
-      where: { code: sMeta.code },
+    let struct = await prisma.salaryStructure.findFirst({
+      where: { organizationId: defaultOrg.id, code: sMeta.code },
     });
 
     if (!struct) {
       // Check if name is taken
-      const existingName = await prisma.salaryStructure.findUnique({ where: { name: sMeta.name } });
+      const existingName = await prisma.salaryStructure.findFirst({
+        where: { organizationId: defaultOrg.id, name: sMeta.name },
+      });
       if (existingName) {
         struct = await prisma.salaryStructure.update({
           where: { id: existingName.id },
@@ -463,7 +466,7 @@ async function main() {
         });
       } else {
         struct = await prisma.salaryStructure.create({
-          data: sMeta,
+          data: { ...sMeta, organizationId: defaultOrg.id },
         });
       }
     } else {
@@ -501,7 +504,7 @@ async function main() {
   const empMap = {};
   for (const e of employeesData) {
     const employee = await prisma.employee.upsert({
-      where: { employeeCode: e.code },
+      where: { organizationId_employeeCode: { organizationId: defaultOrg.id, employeeCode: e.code } },
       update: {
         organizationId: defaultOrg.id,
         firstName: e.firstName,
@@ -630,9 +633,10 @@ async function main() {
 
   console.log('Seeding time off types & allocations...');
   const clType = await prisma.timeOffType.upsert({
-    where: { code: 'CL' },
+    where: { organizationId_code: { organizationId: defaultOrg.id, code: 'CL' } },
     update: {},
     create: {
+      organizationId: defaultOrg.id,
       name: 'Casual Leave',
       code: 'CL',
       unit: 'DAYS',
@@ -644,9 +648,10 @@ async function main() {
   });
 
   const slType = await prisma.timeOffType.upsert({
-    where: { code: 'SL' },
+    where: { organizationId_code: { organizationId: defaultOrg.id, code: 'SL' } },
     update: {},
     create: {
+      organizationId: defaultOrg.id,
       name: 'Sick Leave',
       code: 'SL',
       unit: 'DAYS',
@@ -658,9 +663,10 @@ async function main() {
   });
 
   const plType = await prisma.timeOffType.upsert({
-    where: { code: 'PL' },
+    where: { organizationId_code: { organizationId: defaultOrg.id, code: 'PL' } },
     update: {},
     create: {
+      organizationId: defaultOrg.id,
       name: 'Privilege Leave',
       code: 'PL',
       unit: 'DAYS',
@@ -672,9 +678,10 @@ async function main() {
   });
 
   const lwpType = await prisma.timeOffType.upsert({
-    where: { code: 'LWP' },
+    where: { organizationId_code: { organizationId: defaultOrg.id, code: 'LWP' } },
     update: {},
     create: {
+      organizationId: defaultOrg.id,
       name: 'Leave Without Pay (Unpaid)',
       code: 'LWP',
       unit: 'DAYS',

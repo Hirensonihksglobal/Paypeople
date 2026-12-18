@@ -27,9 +27,9 @@ function formatReference(ref) {
   };
 }
 
-export async function listEmployeeReferences({ employeeId, includeArchived = false }) {
-  const emp = await prisma.employee.findUnique({ where: { id: employeeId }, select: { id: true } });
-  if (!emp) {
+export async function listEmployeeReferences({ employeeId, includeArchived = false, user }) {
+  const emp = await prisma.employee.findUnique({ where: { id: employeeId }, select: { id: true, organizationId: true } });
+  if (!emp || (user?.organization_id && user.role !== 'SYSTEM_ADMIN' && emp.organizationId !== user.organization_id)) {
     throw new AppError(404, 'NOT_FOUND', 'Employee not found');
   }
 
@@ -49,7 +49,7 @@ export async function createEmployeeReference(data, user) {
     where: { id: data.employee_id },
     select: { id: true, organizationId: true },
   });
-  if (!emp) {
+  if (!emp || (user?.organization_id && user.role !== 'SYSTEM_ADMIN' && emp.organizationId !== user.organization_id)) {
     throw new AppError(404, 'NOT_FOUND', 'Employee not found');
   }
 
@@ -90,7 +90,7 @@ export async function createEmployeeReference(data, user) {
 
 export async function updateEmployeeReference(id, data, user) {
   const existing = await prisma.employeeReference.findUnique({ where: { id } });
-  if (!existing) {
+  if (!existing || (user?.organization_id && user.role !== 'SYSTEM_ADMIN' && existing.organizationId !== user.organization_id)) {
     throw new AppError(404, 'NOT_FOUND', 'Reference record not found');
   }
 
@@ -126,7 +126,7 @@ export async function updateEmployeeReference(id, data, user) {
 
 export async function archiveEmployeeReference(id, archived = true, user) {
   const existing = await prisma.employeeReference.findUnique({ where: { id } });
-  if (!existing) {
+  if (!existing || (user?.organization_id && user.role !== 'SYSTEM_ADMIN' && existing.organizationId !== user.organization_id)) {
     throw new AppError(404, 'NOT_FOUND', 'Reference record not found');
   }
 
